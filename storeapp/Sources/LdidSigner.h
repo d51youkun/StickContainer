@@ -34,8 +34,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Signs the .app bundle at `appURL` in place with
 /// `certificate`, embedding the matching provisioning profile
-/// for the app and each app extension. Synchronous; call from
-/// a background queue. Returns NO and sets `error` on failure.
+/// for the app and each app extension. Entitlement lookup
+/// keys are path-standardized so extensions cannot miss
+/// their profile's entitlements, and the signed result is
+/// verified against each profile before returning
+/// (9.5.8). Synchronous; call from a background queue.
+/// Returns NO and sets `error` on failure.
 + (BOOL)signAppAtURL:(NSURL *)appURL
          certificate:(ALTCertificate *)certificate
 provisioningProfiles:(NSArray<ALTProvisioningProfile *> *)profiles

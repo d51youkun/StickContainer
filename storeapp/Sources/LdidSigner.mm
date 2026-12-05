@@ -140,6 +140,61 @@ struct ProgressAdapter : ldid::Progress {
     void operator()(double) const override {}
 };
 
+/// Path key for the entitlements map (9.5.8). ldid reports
+/// bundle roots with a trailing slash ("PlugIns/X.appex/"),
+/// while ALTApplication fileURLs usually carry none, so a
+/// raw path key can miss — and a miss makes ldid fall back
+/// to whatever entitlements the binary already carried
+/// (for the host's extensions: the CI placeholder team
+/// AAAAA11111). installd accepts such a bundle, but
+/// SpringBoard refuses it at launch (black screen). Strip
+/// trailing slashes on BOTH the store and lookup sides.
+NSString *StandardizedBundlePath(NSString *path)
+{
+    while (path.length > 1 && [path hasSuffix:@"/"])
+    {
+        path = [path substringToIndex:path.length - 1];
+    }
+    return path;
+}
+
+/// Re-reads the entitlements actually signed into a bundle
+/// and checks them against its provisioning profile
+/// (9.5.8). A bundle whose application-identifier or team
+/// does not match its profile installs fine but cannot
+/// launch, so a mismatch stops here — before packaging
+/// and install — with a concrete reason.
+NSError *VerifySignedEntitlements(NSURL *bundleURL, ALTProvisioningProfile *profile, NSString *bundleID)
+{
+    ALTApplication *signedApp = [[ALTApplication alloc] initWithFileURL:bundleURL];
+    if (signedApp == nil)
+    {
+        return LdidError([NSString stringWithFormat:@"署名後の検証に失敗しました：「%@」を読み戻せませんでした。壊れたパッケージをインストールしないよう中止しました。", bundleID]);
+    }
+
+    NSDictionary *signedEntitlements = signedApp.entitlements;
+
+    id expectedAppIDObject = [profile.entitlements objectForKey:@"application-identifier"];
+    NSString *expectedAppID = [expectedAppIDObject isKindOfClass:[NSString class]] ? expectedAppIDObject : nil;
+    id signedAppIDObject = [signedEntitlements objectForKey:@"application-identifier"];
+    NSString *signedAppID = [signedAppIDObject isKindOfClass:[NSString class]] ? signedAppIDObject : nil;
+    if (expectedAppID.length > 0 && ![signedAppID isEqualToString:expectedAppID])
+    {
+        return LdidError([NSString stringWithFormat:@"署名後の検証に失敗しました：「%@」の application-identifier がプロファイルと一致しません（署名済み：%@／プロファイル：%@）。壊れたパッケージをインストールしないよう中止しました。", bundleID, signedAppID ?: @"（なし）", expectedAppID]);
+    }
+
+    id expectedTeamObject = [profile.entitlements objectForKey:@"com.apple.developer.team-identifier"];
+    NSString *expectedTeam = [expectedTeamObject isKindOfClass:[NSString class]] ? expectedTeamObject : profile.teamIdentifier;
+    id signedTeamObject = [signedEntitlements objectForKey:@"com.apple.developer.team-identifier"];
+    NSString *signedTeam = [signedTeamObject isKindOfClass:[NSString class]] ? signedTeamObject : nil;
+    if (expectedTeam.length > 0 && ![signedTeam isEqualToString:expectedTeam])
+    {
+        return LdidError([NSString stringWithFormat:@"署名後の検証に失敗しました：「%@」のチームIDがプロファイルと一致しません（署名済み：%@／プロファイル：%@）。壊れたパッケージをインストールしないよう中止しました。", bundleID, signedTeam ?: @"（なし）", expectedTeam]);
+    }
+
+    return nil;
+}
+
 } // namespace
 
 @implementation LdidSigner
@@ -157,11 +212,17 @@ provisioningProfiles:(NSArray<ALTProvisioningProfile *> *)profiles
         return NO;
     }
 
-    // Keyed by standardized path (no trailing slash): ldid
-    // reports bundle roots like "PlugIns/X.appex/", while
-    // ALTApplication fileURLs may or may not carry the
-    // trailing slash, and NSURL equality cares.
+    // Keyed by standardized path (no trailing slash, see
+    // StandardizedBundlePath): the store side below used to
+    // key by the raw fileURL path while ldid's callback
+    // looks up "PlugIns/X.appex/" with a trailing slash, so
+    // extensions could miss their profile entitlements
+    // entirely (9.5.8).
     NSMutableDictionary<NSString *, NSString *> *entitlementsByPath = [NSMutableDictionary dictionary];
+
+    // Bundles to re-verify after signing (9.5.8): the app
+    // and each extension, with the profile each must match.
+    NSMutableArray<NSDictionary *> *bundlesToVerify = [NSMutableArray array];
 
     ALTProvisioningProfile *(^profileForApp)(ALTApplication *) = ^ALTProvisioningProfile *(ALTApplication *app) {
         for (ALTProvisioningProfile *profile in profiles)
@@ -221,7 +282,8 @@ provisioningProfiles:(NSArray<ALTProvisioningProfile *> *)profiles
             }
         }
 
-        entitlementsByPath[app.fileURL.path] = entitlements;
+        entitlementsByPath[StandardizedBundlePath(app.fileURL.path)] = entitlements;
+        [bundlesToVerify addObject:@{@"url": app.fileURL, @"profile": profile, @"bundleID": app.bundleIdentifier}];
         return nil;
     };
 
@@ -293,7 +355,7 @@ provisioningProfiles:(NSArray<ALTProvisioningProfile *> *)profiles
                        NSString *bundlePath = filename.length == 0
                            ? application.fileURL.path
                            : [application.fileURL.path stringByAppendingPathComponent:filename];
-                       NSString *entitlements = entitlementsByPath[bundlePath];
+                       NSString *entitlements = entitlementsByPath[StandardizedBundlePath(bundlePath)];
                        if (entitlements != nil)
                        {
                            return std::string(entitlements.UTF8String);
@@ -314,6 +376,20 @@ provisioningProfiles:(NSArray<ALTProvisioningProfile *> *)profiles
     {
         if (error) *error = LdidError(@"署名に失敗しました。");
         return NO;
+    }
+
+    // Verify what was actually signed before the pipeline
+    // packages or installs anything (9.5.8): a bundle whose
+    // signed entitlements do not match its profile installs
+    // but cannot launch, and until now nothing noticed.
+    for (NSDictionary *entry in bundlesToVerify)
+    {
+        NSError *verifyError = VerifySignedEntitlements(entry[@"url"], entry[@"profile"], entry[@"bundleID"]);
+        if (verifyError != nil)
+        {
+            if (error) *error = verifyError;
+            return NO;
+        }
     }
 
     return YES;
