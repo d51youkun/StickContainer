@@ -52,17 +52,25 @@
       "bundleIdentifier": "com.kdt.livecontainer",
       "category": "utilities",
       "developerName": "StickContainerチーム",
-      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.6.5/StickContainer.ipa",
+      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.7.0/StickContainer.ipa",
       "iconURL": "https://github.com/d51youkun/StickContainer/releases/download/nightly/AppIcon1024.png",
       "localizedDescription": "iOSアプリを実際にインストールせずに実行できます！\n\niPad最適化UI・完全日本語・高速起動対応。署名・インストール・リフレッシュとJIT有効化を1つに統合した内蔵アプリ「StickContainer」を同梱しています。",
       "name": "StickContainer",
-      "size": 28242041,
+      "size": 28216827,
       "subtitle": "iOSアプリを実際にインストールせずに実行できます！",
       "tintColor": "#0D61D9",
-      "version": "9.6.5",
-      "versionDate": "2026-12-06T06:29:07Z",
-      "versionDescription": "StickContainer 9.6.5",
+      "version": "9.7.0",
+      "versionDate": "2026-12-06T06:52:14Z",
+      "versionDescription": "StickContainer 9.7.0",
       "versions": [
+        {
+          "buildVersion": "9.7.0",
+          "date": "2026-12-06T06:52:14Z",
+          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.7.0/StickContainer.ipa",
+          "localizedDescription": "StickContainer 9.7.0\n",
+          "size": 28216827,
+          "version": "9.7.0"
+        },
         {
           "buildVersion": "9.6.5",
           "date": "2026-12-06T06:29:07Z",
@@ -134,14 +142,6 @@
           "localizedDescription": "StickContainer 9.5.7\n- StickContainer自身をリフレッシュ／復旧で上書きインストールする場合、パッケージの転送が完了した時点で「アプリを終了してインストールしますか？」と確認を表示します。\n- 「インストールして終了」を押すまでは最終インストールを開始しません。キャンセルした場合はインストールせずに中止します。\n- インストール開始後は、アプリの置き換えに伴ってStickContainerが自動的に終了します。終了後、もう一度開いてください。\n- 自己再インストールによる終了を記録してからインストールを実行するため、次回起動時に「インストール実行（FFI）の途中でアプリが終了しました」というエラーは表示されません。\n- 代わりに、上書きインストールに伴う正常な終了であることと、証明書の一致状態を確認するよう案内します。\n- 「すべてのアプリをリフレッシュ」ではStickContainer自身を最後に処理し、途中で終了して残りのアプリが未処理になることを防ぎます。",
           "size": 28177123,
           "version": "9.5.7"
-        },
-        {
-          "buildVersion": "9.5.6",
-          "date": "2026-12-05T16:45:13Z",
-          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.6/StickContainer.ipa",
-          "localizedDescription": "StickContainer 9.5.6\n- 終了ステップが「UDID取得」まで進んだことで、トンネル接続とlockdownd接続は成功し、その直後のUDID取得（lockdownd_get_value）で終了していることが分かりました。\n- このデバイス接続ライブラリの出所であるStikDebugは、既知の正常動作の中でlockdowndを一切使っていません（トンネル→remote_server＋debug_proxyのみ）。そのため、UDID取得を必須経路から外しました。\n- UDIDは本体に埋め込まれたプロファイルのProvisionedDevicesから取得します。登録済みデバイス一覧と照合し、登録済みならUDID取得自体を省略し、未登録ならそのUDIDでそのまま登録します。プロファイルにUDIDが無い場合のみ、従来の取得方法へフォールバックします（その場合も処理ごとに診断ログへ記録します）。\n- デバイス名の取得でもlockdowndを使っていたため、そちらも廃止しました。\n- 証明書確認の内部（セッション確保、anisette取得、チーム一覧取得、保存済み.p12の解析、証明書一覧取得、失効、作成、書き出し・同期）ごとに診断ログへステップを記録するようにしました。次に終了した場合は、復旧画面の前回終了ステップで、どの処理で終了したか特定できます。\n- 本体設定 → Apple ID →「復旧」に「診断ログを共有」を追加しました。ideviceのログ、復旧／リフレッシュの診断ログ、StickStore起動ログ、概要（証明書シリアル・一致状態・前回終了ステップ）を共有シートで送れます。資格情報・ペアリング情報・証明書本体は含まれません。\n- 完了した復旧／リフレッシュの診断ログも、削除せずに直近1回分を保持するようにしました。\n- 設定系画面（本体のApple ID画面、システムアプリ設定、StickStoreのアカウント／設定／アプリ情報）を、Form＋独自調整から標準のList（insetGrouped）構成へ標準化し、アニメーションを止める調整を外しました。\n- 「移行して復旧」が証明書確認・UDID取得の段階で終了せず完走し、証明書が「一致」になるか\n- 終了する場合は、本体設定 → Apple ID →「復旧」に出る前回終了ステップの文言（今回は証明書確認の内部まで細かく分かれています）と、「診断ログを共有」で送れるログ\n- StickStoreが開いてエラー表示のOK後に終了しなくなったか\n- 設定画面・Apple ID画面の文字二重描画が減ったか\n- JITレス診断が通るか\n- 本体リフレッシュが完走するか",
-          "size": 28159325,
-          "version": "9.5.6"
         }
       ]
     }
@@ -151,6 +151,15 @@
   "identifier": "com.altcontainerplus.source",
   "name": "StickContainer",
   "news": [
+    {
+      "appID": "com.kdt.livecontainer",
+      "caption": "StickContainer 9.7.0",
+      "date": "2026-12-06T06:52:14Z",
+      "identifier": "stickcontainer-9.7.0",
+      "notify": true,
+      "tintColor": "#0D61D9",
+      "title": "StickContainer 9.7.0"
+    },
     {
       "appID": "com.kdt.livecontainer",
       "caption": "StickContainer 9.6.5",
@@ -231,15 +240,6 @@
       "notify": true,
       "tintColor": "#0D61D9",
       "title": "StickContainer 9.5.7"
-    },
-    {
-      "appID": "com.kdt.livecontainer",
-      "caption": "終了ステップが「UDID取得」まで進んだことで、トンネル接続とlockdownd接続は成功し、その直後のUDID取得（lockdownd_get_value）で終了していることが分かりました。",
-      "date": "2026-12-05T16:45:13Z",
-      "identifier": "stickcontainer-9.5.6",
-      "notify": true,
-      "tintColor": "#0D61D9",
-      "title": "StickContainer 9.5.6"
     }
   ],
   "subtitle": "AltContainerPlus公式AltStoreソース",
