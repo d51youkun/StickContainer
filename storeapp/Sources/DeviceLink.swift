@@ -591,7 +591,7 @@ final class DeviceLink {
                 // 9.5.9 symbol prefixing, was ldid's C libplist
                 // free applied to Rust wrappers.
                 idevice_plist_array_free(
-                    rawApps.assumingMemoryBound(to: plist_t.self),
+                    apps,
                     UInt(count)
                 )
                 idevice_data_free(
