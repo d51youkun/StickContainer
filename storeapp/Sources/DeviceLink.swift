@@ -526,7 +526,7 @@ final class DeviceLink {
     /// precedent for lockdownd over this RSD tunnel,
     /// and the signing pipeline now takes the UDID
     /// from the embedded profile's ProvisionedDevices
-    /// (see SigningPipeline) and only falls back here
+    /// (see AppInstaller) and only falls back here
     /// when the profile carries none. The value is read
     /// through the type-checked accessors above (9.5.9):
     /// the 9.5.5 crash was plist_get_string_val on this

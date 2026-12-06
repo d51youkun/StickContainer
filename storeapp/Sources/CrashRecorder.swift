@@ -278,7 +278,7 @@ enum CrashRecorder {
     // MARK: - Signing snapshot
 
     /// Records the signing snapshot taken just before a
-    /// self-reinstall (see SigningPipeline). Overwrites
+    /// self-reinstall (see AppInstaller). Overwrites
     /// the previous snapshot: the record keeps the latest
     /// only, like everything else in the file.
     static func recordSigningSnapshot(_ body: String) {

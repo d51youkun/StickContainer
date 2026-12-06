@@ -2,10 +2,16 @@
 //  InstallCoordinator.swift
 //  AltContainer integrated store
 //
-//  Drives the UI side of installing: download (or pick) an IPA,
-//  prepare it for the metadata screen, then sign + install it with
-//  progress reporting. Also implements refresh for apps this store
-//  installed before (their original IPAs are cached).
+//  UI-side adapter over AppInstaller (9.7.0). Until 9.6.x
+//  this class was a second state machine on top of the
+//  pipeline — with its own certificate-takeover healing
+//  layer, migration flow and adoption-refresh core. All
+//  of that is gone: every operation below is a download
+//  (when the flow needs one) plus a single call into
+//  AppInstaller's one install flow, which is where
+//  certificate preparation, signing and installation now
+//  live, SideStore-style. This class only owns the
+//  published UI state and the refresh bookkeeping.
 //
 
 import Foundation
@@ -21,121 +27,28 @@ final class InstallCoordinator: ObservableObject {
     @Published var progress: Double = 0
     @Published var errorMessage: String?
     @Published var completionMessage: String?
-    /// (9.6.4) The 9.5.7 self-reinstall confirmation —
-    /// a published flag the store overlay and the host
-    /// recovery UI keyed a prompt off — is gone: like
-    /// AltStore / SideStore, the final install now
-    /// starts automatically after the transfer and the
-    /// app closes on its own. Nothing waits for the
-    /// user between transfer and install.
 
-    /// Set by the cancel button on the progress overlay. Waits
-    /// and multi-step loops check it at their checkpoints and
-    /// stop early; a step already running inside the device
-    /// library finishes on its own, so cancellation is
-    /// best-effort rather than instant.
-    private var cancelRequested = false
-
-    /// Whether the current top-level operation already
-    /// reinstalled the host (StickContainer itself) — tracked
-    /// so a SideStore-style certificate takeover (9.6.0)
-    /// knows whether it still owes the host a reinstall with
-    /// the new certificate before the operation may end.
-    /// Reset at the start of every top-level operation.
-    private var hostReinstalledInCurrentOperation = false
-
-    func cancelCurrentOperation() {
-        cancelRequested = true
-        statusText = "キャンセルしています…"
-    }
-
-    /// Package + install. A self-reinstall's final
-    /// install starts automatically after the transfer
-    /// (9.6.4); this wrapper only forwards progress.
-    private func packageAndInstall(prepared: PreparedApp) async throws {
-        try await pipeline.packageAndInstall(
-            prepared: prepared,
-            progress: { [weak self] text, fraction in
-                Task { @MainActor in
-                    self?.statusText = text
-                    self?.progress = fraction
-                }
-            }
-        )
-        if SigningPipeline.isSelfReinstall(bundleID: prepared.bundleID) {
-            hostReinstalledInCurrentOperation = true
-        }
-    }
-
-    /// Completes a SideStore-style certificate takeover
-    /// (9.6.0). When certificate preparation revoked the
-    /// certificate the host was installed with and created
-    /// the store's own, the host's embedded profile still
-    /// points at the revoked certificate — the state that
-    /// broke JIT-less signing and guest launch in the
-    /// pre-9.5.1 accidents. SideStore heals this by
-    /// refreshing itself in the same run; here, if the
-    /// operation did not already reinstall the host, the
-    /// host is reinstalled now (newest source IPA, signed
-    /// with the store's own certificate, with the usual
-    /// transfer-then-auto-install self-reinstall flow) before
-    /// the operation is allowed to finish. Throws with
-    /// recovery guidance when the reinstall cannot run, so
-    /// the user is never silently left with a stranded
-    /// host.
-    private func healHostAfterCertificateTakeoverIfNeeded(accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore?) async throws {
-        guard accountStore.certificateTakeoverOccurred else { return }
-        accountStore.resetCertificateTakeover()
-        guard !hostReinstalledInCurrentOperation else { return }
-        guard let identity = InstallIdentity.current(),
-              let hostBundleID = identity.hostBundleIdentifier else {
-            throw NSError(domain: "StickContainer", code: -61, userInfo: [NSLocalizedDescriptionKey: "証明書を作り直しましたが、本体のインストール情報を読み取れなかったため、本体を自動で入れ直せませんでした。このままアプリを閉じずに、本体設定 → Apple ID →「復旧」から本体を入れ直してください。"])
-        }
-        guard PairingStore.usablePairingFileURL() != nil else {
-            throw NSError(domain: "StickContainer", code: -62, userInfo: [NSLocalizedDescriptionKey: "証明書を作り直しましたが、ペアリングファイルが未設定のため、本体を自動で入れ直せませんでした。このままアプリを閉じずに、設定の「ペアリング」で作成してから、本体設定 → Apple ID →「復旧」で本体を入れ直してください。"])
-        }
-        guard await waitForConnectionIfNeeded() else {
-            throw NSError(domain: "StickContainer", code: -63, userInfo: [NSLocalizedDescriptionKey: "証明書を作り直しましたが、デバイスに接続できなかったため、本体を自動で入れ直せませんでした。LocalDevVPNをオンにして、本体設定 → Apple ID →「復旧」から本体を入れ直してください。"])
-        }
-        let store = sourceStore ?? SourceStore()
-        await store.refresh()
-        guard let sourceApp = store.sources.flatMap({ $0.apps }).first(where: {
-            hostBundleID == $0.bundleIdentifier || hostBundleID.hasPrefix($0.bundleIdentifier + ".")
-        }) else {
-            throw NSError(domain: "StickContainer", code: -64, userInfo: [NSLocalizedDescriptionKey: "証明書を作り直しましたが、ソースに本体アプリが見つからなかったため、本体を自動で入れ直せませんでした。ネットワーク接続を確認して、本体設定 → Apple ID →「復旧」から本体を入れ直してください。"])
-        }
-        statusText = "証明書を作り直したため、本体を入れ直しています…"
-        RefreshDiagnostics.step("証明書移行に伴う本体の入れ直し")
-        let installed = DeviceLink.InstalledAppInfo(
-            bundleID: hostBundleID,
-            name: "StickContainer",
-            version: "",
-            isDeveloperApp: true,
-            isUserApp: true
-        )
-        _ = try await performAdoptionRefresh(installed: installed, sourceApp: sourceApp, forcedMethod: .appleID, accountStore: accountStore, importedStore: importedStore)
-    }
-
-    var isCancelRequested: Bool { cancelRequested }
+    /// Cancellation for the waits and loops that check it.
+    /// Steps already running inside the device library
+    /// finish on their own, so cancellation is best-effort
+    /// rather than instant.
+    let cancellation = CancellationToken()
+    var isCancelRequested: Bool { cancellation.isCancelled }
 
     private var originalIPAURL: URL?
-    private let pipeline = SigningPipeline()
+    private let installer = AppInstaller()
 
     init() {
         // Launch breadcrumbs: begin() runs in AccountStore.init
-        // (earliest store object, 9.5.0); bracket the rest of
-        // the launch sequence so a launch crash names its step
-        // next time.
+        // (earliest store object); bracket the rest of the
+        // launch sequence so a launch crash names its step.
         LaunchDiagnostics.step("ストア初期化")
         // A previous install/refresh that terminated without
-        // finishing (crash / jetsam) left its breadcrumb log
-        // behind; name the exact step it died in instead of
-        // the user only seeing the app vanish.
-        // Store guest only (9.5.2): the host-side recovery
-        // creates a coordinator in the host process, and
-        // consuming the notice there would eat the message
-        // the store UI is supposed to show (and the recovery
-        // run writes its own breadcrumb log anyway).
+        // finishing left its breadcrumb log behind; name the
+        // exact step it died in. Store guest only: the
+        // host-side recovery runs the engine in the host
+        // process, and consuming the notice there would eat
+        // the message the store UI is supposed to show.
         guard SharedAccountStorage.isStoreGuest else { return }
         switch RefreshDiagnostics.consumePreviousRunState() {
         case .interrupted(let interruptedStep):
@@ -144,7 +57,7 @@ final class InstallCoordinator: ObservableObject {
             // The previous run reinstalled StickContainer
             // over itself; iOS terminating the app during
             // the bundle replacement is the normal ending,
-            // not a crash (9.5.7).
+            // not a crash.
             completionMessage = "前回はStickContainer自身の再インストール中に終了しました。これは上書きインストールに伴う正常な終了です。証明書の一致状態を確認してください。"
         case nil:
             break
@@ -152,6 +65,18 @@ final class InstallCoordinator: ObservableObject {
         if errorMessage == nil, completionMessage == nil,
            let launchStep = LaunchDiagnostics.consumeInterruptedStep() {
             errorMessage = "前回の起動は「\(launchStep)」の途中でアプリが終了しました。繰り返す場合は、この文言をそのまま報告してください。"
+        }
+    }
+
+    func cancelCurrentOperation() {
+        cancellation.cancel()
+        statusText = "キャンセルしています…"
+    }
+
+    private func reportProgress(_ text: String, _ fraction: Double) {
+        statusText = text
+        if fraction >= 0 {
+            progress = fraction
         }
     }
 
@@ -168,10 +93,7 @@ final class InstallCoordinator: ObservableObject {
             statusText = "ダウンロードしています…"
             defer { isWorking = false }
             do {
-                let (downloaded, _) = try await URLSession.shared.download(from: url)
-                let local = FileManager.default.temporaryDirectory.appendingPathComponent("\(app.bundleIdentifier).ipa")
-                try? FileManager.default.removeItem(at: local)
-                try FileManager.default.moveItem(at: downloaded, to: local)
+                let local = try await Self.downloadIPA(from: url, fileName: "\(app.bundleIdentifier).ipa")
                 try await prepare(ipaURL: local)
             } catch {
                 errorMessage = error.localizedDescription
@@ -203,7 +125,7 @@ final class InstallCoordinator: ObservableObject {
 
     private func prepare(ipaURL: URL) async throws {
         statusText = "アプリを読み込んでいます…"
-        let prepared = try pipeline.prepare(ipaURL: ipaURL)
+        let prepared = try installer.prepare(ipaURL: ipaURL)
         originalIPAURL = ipaURL
         preparedApp = prepared
         showDetail = true
@@ -216,14 +138,20 @@ final class InstallCoordinator: ObservableObject {
         originalIPAURL = nil
     }
 
-    // MARK: Install
+    static func downloadIPA(from url: URL, fileName: String) async throws -> URL {
+        let (downloaded, _) = try await URLSession.shared.download(from: url)
+        let local = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        try? FileManager.default.removeItem(at: local)
+        try FileManager.default.moveItem(at: downloaded, to: local)
+        return local
+    }
+
+    // MARK: Install (metadata screen)
 
     func install(method: SigningMethod, bundleIDOverride: String?, accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore? = nil) {
         guard var preparedApp, let originalIPAURL else { return }
         Task {
-            cancelRequested = false
-            accountStore.resetCertificateTakeover()
-            hostReinstalledInCurrentOperation = false
+            cancellation.reset()
             isWorking = true
             progress = 0
             RefreshDiagnostics.begin("インストール: \(preparedApp.bundleID)")
@@ -234,26 +162,25 @@ final class InstallCoordinator: ObservableObject {
             do {
                 if let bundleIDOverride, bundleIDOverride != preparedApp.bundleID {
                     statusText = "バンドルIDを変更しています…"
-                    try pipeline.rewriteBundleID(prepared: &preparedApp, newBundleID: bundleIDOverride)
+                    try installer.rewriteBundleID(prepared: &preparedApp, newBundleID: bundleIDOverride)
                 }
-                let installedBundleID = try await pipeline.sign(
+                let installedBundleID = try await installer.signAndInstall(
                     prepared: &preparedApp,
                     method: method,
                     accountStore: accountStore,
                     importedStore: importedStore,
-                    progress: { [weak self] text in
+                    progress: { [weak self] text, fraction in
                         Task { @MainActor in
-                            self?.statusText = text
+                            self?.reportProgress(text, fraction)
                         }
                     }
                 )
-                try await packageAndInstall(prepared: preparedApp)
-                // Cache the original IPA + signing method for refresh.
-                // installedBundleID is what signing actually used,
-                // which can differ from the requested ID when that
-                // explicit App ID belongs to another team.
+                // Cache the original IPA + signing method for
+                // refresh. installedBundleID is what signing
+                // actually used, which can differ from the
+                // requested ID when that explicit App ID
+                // belongs to another team.
                 try RefreshRegistry.register(bundleID: installedBundleID, name: preparedApp.name, method: method, originalIPA: originalIPAURL)
-                try await healHostAfterCertificateTakeoverIfNeeded(accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
                 completionMessage = "「\(preparedApp.name)」をインストールしました。"
                 dismissDetail()
             } catch {
@@ -264,42 +191,36 @@ final class InstallCoordinator: ObservableObject {
 
     // MARK: Refresh
 
-    /// Core of a single refresh: re-signs the cached IPA and
-    /// reinstalls it. Throws on failure. Shared by the one-tap
-    /// refresh and by refreshAll().
+    /// Core of a single refresh: the cached IPA goes
+    /// through the same install flow again (which renews
+    /// the profiles), targeted at the recorded on-device
+    /// bundle ID. Throws on failure. Shared by the one-tap
+    /// refresh and refreshAll().
     func performRefresh(record: RefreshRegistry.Record, accountStore: AccountStore, importedStore: ImportedCertificateStore) async throws {
         let cached = RefreshRegistry.cacheDirectory.appendingPathComponent(record.cachedIPAName)
         guard FileManager.default.fileExists(atPath: cached.path) else {
             throw NSError(domain: "StickContainer", code: -30, userInfo: [NSLocalizedDescriptionKey: "キャッシュしたIPAが見つかりません。再度インストールしてください。"])
         }
-        var prepared = try pipeline.prepare(ipaURL: cached)
-        defer { prepared.cleanup() }
-        // Apps adopted from another installer (see refreshAdoptable)
-        // keep their on-device bundle ID, which can differ from the
-        // cached IPA's own ID by a team suffix; re-apply it so the
-        // refresh lands on the same app, not a second copy.
-        if prepared.bundleID != record.bundleID {
-            try pipeline.rewriteBundleID(prepared: &prepared, newBundleID: record.bundleID)
-        }
         let method = SigningMethod(rawValue: record.method) ?? .appleID
-        let finalBundleID = try await pipeline.sign(
-            prepared: &prepared,
+        let finalBundleID = try await installer.install(
+            ipaURL: cached,
+            targetBundleID: record.bundleID,
             method: method,
             accountStore: accountStore,
             importedStore: importedStore,
-            progress: { [weak self] text in
+            progress: { [weak self] text, fraction in
                 Task { @MainActor in
-                    self?.statusText = text
+                    self?.reportProgress(text, fraction)
                 }
             }
         )
-        try await packageAndInstall(prepared: prepared)
         if finalBundleID == record.bundleID {
             RefreshRegistry.touch(bundleID: record.bundleID)
         } else {
-            // Signed under the current team's variant because the
-            // recorded ID belongs to another team: this landed as
-            // a separate copy. Move the refresh record to it.
+            // Signed under the current team's variant
+            // because the recorded ID belongs to another
+            // team: this landed as a separate copy. Move
+            // the refresh record to it.
             try RefreshRegistry.register(bundleID: finalBundleID, name: record.name, method: method, originalIPA: cached)
             RefreshRegistry.remove(bundleID: record.bundleID)
         }
@@ -307,9 +228,7 @@ final class InstallCoordinator: ObservableObject {
 
     func refresh(record: RefreshRegistry.Record, accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore? = nil) {
         Task {
-            cancelRequested = false
-            accountStore.resetCertificateTakeover()
-            hostReinstalledInCurrentOperation = false
+            cancellation.reset()
             isWorking = true
             progress = 0
             RefreshDiagnostics.begin("リフレッシュ: \(record.bundleID)")
@@ -319,7 +238,6 @@ final class InstallCoordinator: ObservableObject {
             }
             do {
                 try await performRefresh(record: record, accountStore: accountStore, importedStore: importedStore)
-                try await healHostAfterCertificateTakeoverIfNeeded(accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
                 completionMessage = "「\(record.name)」をリフレッシュしました。"
             } catch {
                 errorMessage = error.localizedDescription
@@ -328,19 +246,71 @@ final class InstallCoordinator: ObservableObject {
     }
 
     /// Refresh for an app that is on the device but was NOT
-    /// installed by this store (e.g. sideloaded through E-Sign):
-    /// downloads the newest IPA from the app's source, signs it,
-    /// and installs it over the existing app under the SAME
-    /// (on-device) bundle ID, so the app and its data carry over.
-    /// The app is registered afterwards, so later refreshes run
-    /// from the cached IPA like any store-managed app. This is
-    /// what gives "My Apps" real refresh targets for apps the
-    /// user already has — most importantly StickContainer itself.
+    /// installed by this store (e.g. sideloaded through
+    /// E-Sign): downloads the newest IPA from the app's
+    /// source and installs it over the existing app under
+    /// the SAME (on-device) bundle ID, so the app and its
+    /// data carry over. The app is registered afterwards,
+    /// so later refreshes run from the cached IPA like any
+    /// store-managed app. `forcedMethod` pins the signing
+    /// source (the host migration uses .appleID).
+    @discardableResult
+    func performAdoptionRefresh(installed: DeviceLink.InstalledAppInfo, sourceApp: SourceApp, forcedMethod: SigningMethod?, accountStore: AccountStore, importedStore: ImportedCertificateStore, preDownloadedIPA: URL? = nil) async throws -> (method: SigningMethod, finalBundleID: String) {
+        let local: URL
+        if let preDownloadedIPA {
+            // The host migration downloads the IPA before
+            // any certificate step, so a network failure can
+            // never strand the host.
+            local = preDownloadedIPA
+        } else {
+            guard let version = sourceApp.latestVersion, let url = URL(string: version.downloadURL) else {
+                throw NSError(domain: "StickContainer", code: -40, userInfo: [NSLocalizedDescriptionKey: "ダウンロードURLがありません。"])
+            }
+            statusText = "ダウンロードしています…"
+            local = try await Self.downloadIPA(from: url, fileName: "\(sourceApp.bundleIdentifier).ipa")
+        }
+
+        // The imported pair (e.g. from E-Sign) is the
+        // primary signing source whenever its profile
+        // covers the on-device bundle ID — per the user's
+        // setup, that pair is what everything should
+        // complete with. The Apple ID flow is the fallback
+        // (it also renews profiles).
+        let method: SigningMethod
+        if let forcedMethod {
+            method = forcedMethod
+        } else if let pair = importedStore.signingPair(),
+                  AppInstaller.profile(pair.profile.bundleIdentifier, matches: installed.bundleID) {
+            method = .importedCertificate
+        } else if accountStore.isSignedIn {
+            method = .appleID
+        } else if importedStore.signingPair() != nil {
+            // Surfaces the profile-mismatch error with
+            // guidance instead of a sign-in demand.
+            method = .importedCertificate
+        } else {
+            method = .appleID
+        }
+
+        let finalBundleID = try await installer.install(
+            ipaURL: local,
+            targetBundleID: installed.bundleID,
+            method: method,
+            accountStore: accountStore,
+            importedStore: importedStore,
+            progress: { [weak self] text, fraction in
+                Task { @MainActor in
+                    self?.reportProgress(text, fraction)
+                }
+            }
+        )
+        try RefreshRegistry.register(bundleID: finalBundleID, name: installed.name, method: method, originalIPA: local)
+        return (method, finalBundleID)
+    }
+
     func refreshAdoptable(installed: DeviceLink.InstalledAppInfo, sourceApp: SourceApp, accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore? = nil) {
         Task {
-            cancelRequested = false
-            accountStore.resetCertificateTakeover()
-            hostReinstalledInCurrentOperation = false
+            cancellation.reset()
             isWorking = true
             progress = 0
             RefreshDiagnostics.begin("取り込みリフレッシュ: \(installed.bundleID)")
@@ -350,7 +320,6 @@ final class InstallCoordinator: ObservableObject {
             }
             do {
                 let result = try await performAdoptionRefresh(installed: installed, sourceApp: sourceApp, forcedMethod: nil, accountStore: accountStore, importedStore: importedStore)
-                try await healHostAfterCertificateTakeoverIfNeeded(accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
                 if result.finalBundleID == installed.bundleID {
                     completionMessage = "「\(installed.name)」をリフレッシュしました。次回からは通常のリフレッシュ対象になります。"
                 } else {
@@ -362,162 +331,58 @@ final class InstallCoordinator: ObservableObject {
         }
     }
 
-    /// Core of the adoption refresh (see refreshAdoptable):
-    /// downloads the source's newest IPA, rewrites its bundle ID
-    /// to the on-device one, signs and installs over the existing
-    /// app. `forcedMethod` pins the signing source — the
-    /// migration flow uses .appleID because by then the store
-    /// owns a fresh certificate of its own.
-    @discardableResult
-    func performAdoptionRefresh(installed: DeviceLink.InstalledAppInfo, sourceApp: SourceApp, forcedMethod: SigningMethod?, accountStore: AccountStore, importedStore: ImportedCertificateStore, preDownloadedIPA: URL? = nil) async throws -> (method: SigningMethod, finalBundleID: String) {
-        let local: URL
-        if let preDownloadedIPA {
-            // Host migration downloads the IPA before revoking
-            // the install certificate, so a network failure can
-            // never strand the host after the destructive step.
-            local = preDownloadedIPA
-        } else {
-            guard let version = sourceApp.latestVersion, let url = URL(string: version.downloadURL) else {
-                throw NSError(domain: "StickContainer", code: -40, userInfo: [NSLocalizedDescriptionKey: "ダウンロードURLがありません。"])
-            }
-            statusText = "ダウンロードしています…"
-            let (downloaded, _) = try await URLSession.shared.download(from: url)
-            local = FileManager.default.temporaryDirectory.appendingPathComponent("\(sourceApp.bundleIdentifier).ipa")
-            try? FileManager.default.removeItem(at: local)
-            try FileManager.default.moveItem(at: downloaded, to: local)
-        }
+    // MARK: Connection wait
 
-        var prepared = try pipeline.prepare(ipaURL: local)
-        defer { prepared.cleanup() }
-        if installed.bundleID != prepared.bundleID {
-            statusText = "バンドルIDを変更しています…"
-            try pipeline.rewriteBundleID(prepared: &prepared, newBundleID: installed.bundleID)
-        }
-        // The imported pair (e.g. from E-Sign) is the
-        // primary signing source whenever its profile
-        // covers the on-device bundle ID — per the user's
-        // setup, that pair is what everything should
-        // complete with. The Apple ID flow is the fallback
-        // (it also renews profiles). Until 9.1.0 a
-        // signed-in user always took the Apple ID path,
-        // which died with error 7460 when the team already
-        // had a certificate whose key was lost.
-        let method: SigningMethod
-        if let forcedMethod {
-            method = forcedMethod
-        } else if let pair = importedStore.signingPair(),
-                  SigningPipeline.profile(pair.profile.bundleIdentifier, matches: installed.bundleID) {
-            method = .importedCertificate
-        } else if accountStore.isSignedIn {
-            method = .appleID
-        } else if importedStore.signingPair() != nil {
-            // Surfaces the profile-mismatch error with
-            // guidance instead of a sign-in demand.
-            method = .importedCertificate
-        } else {
-            method = .appleID
-        }
-        let finalBundleID = try await pipeline.sign(
-            prepared: &prepared,
-            method: method,
-            accountStore: accountStore,
-            importedStore: importedStore,
-            progress: { [weak self] text in
-                Task { @MainActor in
-                    self?.statusText = text
-                }
-            }
-        )
-        try await packageAndInstall(prepared: prepared)
-        try RefreshRegistry.register(bundleID: finalBundleID, name: prepared.name, method: method, originalIPA: local)
-        return (method, finalBundleID)
-    }
-
-    // MARK: Migration (install certificate -> the store's own)
-
-    /// Waits (bounded) for the device tunnel to come up. Used
-    /// before any flow whose steps need the idevice connection
-    /// while the VPN may still be starting.
-    ///
-    /// Checks the pairing file FIRST: without a usable one the
-    /// tunnel can never come up, and the previous behaviour —
-    /// spinning on a modal until a long counter ran out — left
-    /// the user stuck with no explanation. The deadline is a
-    /// wall clock (each probe also spends seconds in Bonjour
-    /// discovery and a blocking FFI connect, so counting only
-    /// the sleeps understated the real wait), and the overlay's
-    /// cancel button stops the wait at the next checkpoint.
-    /// Returns false (with errorMessage set) when the wait
-    /// cannot succeed, was cancelled, or timed out.
+    /// Waits (bounded) for the device tunnel to come up,
+    /// with the reason on failure in errorMessage. Returns
+    /// false when the wait cannot succeed, was cancelled,
+    /// or timed out.
     func waitForConnectionIfNeeded() async -> Bool {
         if DeviceLink.shared.isConnected { return true }
-        guard PairingStore.usablePairingFileURL() != nil else {
-            errorMessage = "ペアリングファイルが未設定のため、デバイスに接続できません。設定の「ペアリング」から「このデバイスとペアリングする」で作成するか、LL Pairなどで書き出したファイルを読み込んでください。"
-            return false
-        }
         statusText = "デバイスへの接続を待っています…"
-        let deadline = Date().addingTimeInterval(60)
-        while !DeviceLink.shared.isConnected && Date() < deadline {
-            if cancelRequested { return false }
-            // The probe blocks on FFI calls, so run it off
-            // the main actor. Lightweight UDID probe only
-            // (9.5.4): probing with installedApps() pulled
-            // the full app list through the FFI on every
-            // retry, and that call was in flight when the
-            // host-side recovery exited during this wait
-            // on device (9.5.3).
-            let probe = Task.detached { try? DeviceLink.shared.probeConnection() }
-            _ = await probe.value
-            if DeviceLink.shared.isConnected { break }
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-        }
-        if cancelRequested { return false }
-        guard DeviceLink.shared.isConnected else {
-            errorMessage = "デバイスに接続できませんでした。LocalDevVPNがオンになっているか確認してください。繰り返し失敗する場合は、設定の「ペアリング」からペアリングを作り直してください。"
+        RefreshDiagnostics.step("デバイス接続待ち")
+        if let reason = await AppInstaller.waitForConnection(token: cancellation) {
+            if !cancellation.isCancelled {
+                errorMessage = reason
+            }
             return false
         }
         return true
     }
 
+    // MARK: Host migration
+
     /// Migration for the "installed with someone else's
-    /// certificate" state (iLoader / E-Sign): the install
-    /// certificate blocks creation of the store's own
-    /// certificate, but revoking it invalidates the host itself.
-    /// After the user's explicit confirmation in Settings this
-    /// flow (1) revokes the install certificate, (2) creates the
-    /// store's own certificate, and (3) reinstalls the host over
-    /// itself signed with the new certificate — completing the
-    /// handover in one run. From then on, signing, refresh and
-    /// the host-side certificate import all work with the
-    /// store's own certificate.
+    /// certificate" state (iLoader / E-Sign): the host is
+    /// reinstalled signed with the store's own certificate.
+    /// There is no separate migration machinery (9.7.0):
+    /// certificate preparation — including taking over
+    /// from the install certificate — is one step of the
+    /// install flow itself, so this is preflight (pairing,
+    /// tunnel, source, IPA download, all before anything
+    /// destructive) followed by the standard install of
+    /// the host IPA under its on-device bundle ID.
     func migrateHostToOwnCertificate(accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore) {
         Task {
+            cancellation.reset()
             isWorking = true
-            cancelRequested = false
-            accountStore.resetCertificateTakeover()
-            hostReinstalledInCurrentOperation = false
             progress = 0
-            defer { isWorking = false }
+            RefreshDiagnostics.begin("本体移行（StickStore設定から）")
+            defer {
+                isWorking = false
+                RefreshDiagnostics.end()
+            }
             do {
                 guard let identity = InstallIdentity.current(),
                       let hostBundleID = identity.hostBundleIdentifier else {
                     throw NSError(domain: "StickContainer", code: -41, userInfo: [NSLocalizedDescriptionKey: "インストール情報を読み取れませんでした（プロファイルが見つかりません）。"])
                 }
-                // The reinstall step needs the device tunnel, and
-                // the tunnel needs a pairing file. Check BEFORE
-                // revoking anything: discovering this only after
-                // the install certificate is gone would strand
-                // the host.
                 guard PairingStore.usablePairingFileURL() != nil else {
                     throw NSError(domain: "StickContainer", code: -40, userInfo: [NSLocalizedDescriptionKey: "ペアリングファイルが未設定のため、移行を開始できません。設定の「ペアリング」から「このデバイスとペアリングする」で作成するか、ファイルを読み込んでから、もう一度お試しください。"])
                 }
                 _ = try await accountStore.ensureSession()
-                // Preflight everything that can fail without
-                // touching the certificate BEFORE revoking it:
-                // tunnel, installed-app lookup, source lookup
-                // and the IPA download itself (9.5.3).
                 guard await waitForConnectionIfNeeded() else {
-                    if cancelRequested {
+                    if cancellation.isCancelled {
                         errorMessage = "移行をキャンセルしました。証明書は変更していません。"
                     }
                     return
@@ -540,19 +405,7 @@ final class InstallCoordinator: ObservableObject {
                     throw NSError(domain: "StickContainer", code: -40, userInfo: [NSLocalizedDescriptionKey: "ダウンロードURLがありません。"])
                 }
                 statusText = "最新版をダウンロードしています…"
-                let (downloaded, _) = try await URLSession.shared.download(from: downloadURL)
-                let localIPA = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("\(sourceApp.bundleIdentifier).ipa")
-                try? FileManager.default.removeItem(at: localIPA)
-                try FileManager.default.moveItem(at: downloaded, to: localIPA)
-
-                statusText = "現在の証明書を確認しています…"
-                do {
-                    _ = try await accountStore.prepareDeveloperCertificate()
-                } catch CertificatePreparationError.installCertificateOnly {
-                    statusText = "インストール証明書を失効して、新しい証明書を作成しています…"
-                    _ = try await accountStore.replaceInstallCertificateWithOwnCertificate()
-                }
+                let localIPA = try await Self.downloadIPA(from: downloadURL, fileName: "\(sourceApp.bundleIdentifier).ipa")
                 _ = try await performAdoptionRefresh(installed: installed, sourceApp: sourceApp, forcedMethod: .appleID, accountStore: accountStore, importedStore: importedStore, preDownloadedIPA: localIPA)
                 completionMessage = "移行が完了しました。StickContainerはStickStoreの証明書で署名されました。次回からは通常のリフレッシュが使えます。"
             } catch {
@@ -561,28 +414,20 @@ final class InstallCoordinator: ObservableObject {
         }
     }
 
-    /// Refreshes every app this store manages, one after another.
-    /// Waits up to ~90 seconds for the device connection first:
-    /// when invoked from the automation shortcut, the VPN tunnel
-    /// may have only just been switched on. The connection probe
-    /// itself also kicks the muxer, which speeds the tunnel up.
+    /// Refreshes every app this store manages, one after
+    /// another. StickContainer itself goes last: its
+    /// reinstall terminates this process, so anything
+    /// queued after it would never run.
     func refreshAll(accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore? = nil) async -> (succeeded: Int, failed: Int, total: Int) {
-        // StickContainer itself goes last (9.5.7): its
-        // reinstall terminates this process, so anything
-        // queued after it would never run. The final
-        // self-install runs last and closes the app
-        // automatically once its transfer completes.
         let records = RefreshRegistry.records().sorted { lhs, rhs in
-            let lhsIsSelf = SigningPipeline.isSelfReinstall(bundleID: lhs.bundleID)
-            let rhsIsSelf = SigningPipeline.isSelfReinstall(bundleID: rhs.bundleID)
+            let lhsIsSelf = AppInstaller.isSelfReinstall(bundleID: lhs.bundleID)
+            let rhsIsSelf = AppInstaller.isSelfReinstall(bundleID: rhs.bundleID)
             if lhsIsSelf != rhsIsSelf { return rhsIsSelf }
             return false
         }
         guard !records.isEmpty else { return (0, 0, 0) }
         isWorking = true
-        cancelRequested = false
-        accountStore.resetCertificateTakeover()
-        hostReinstalledInCurrentOperation = false
+        cancellation.reset()
         progress = 0
         RefreshDiagnostics.begin("全アプリリフレッシュ")
         defer {
@@ -591,15 +436,13 @@ final class InstallCoordinator: ObservableObject {
         }
 
         guard await waitForConnectionIfNeeded() else {
-            // The wait has already set a specific errorMessage
-            // (missing pairing file, timeout, cancel).
             return (0, records.count, records.count)
         }
 
         var succeeded = 0
         var failed = 0
         for (index, record) in records.enumerated() {
-            if cancelRequested { break }
+            if cancellation.isCancelled { break }
             statusText = "リフレッシュ中（\(index + 1)/\(records.count)）：\(record.name)"
             do {
                 try await performRefresh(record: record, accountStore: accountStore, importedStore: importedStore)
@@ -608,20 +451,6 @@ final class InstallCoordinator: ObservableObject {
                 failed += 1
             }
             progress = Double(index + 1) / Double(records.count)
-        }
-        // SideStore-style takeover completion (9.6.0): if
-        // signing any app above revoked the install
-        // certificate and the host was not itself refreshed
-        // in this run, reinstall the host with the store's
-        // own certificate before reporting success.
-        if accountStore.certificateTakeoverOccurred {
-            do {
-                try await healHostAfterCertificateTakeoverIfNeeded(accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
-            } catch {
-                if errorMessage == nil {
-                    errorMessage = error.localizedDescription
-                }
-            }
         }
         statusText = nil
         return (succeeded, failed, records.count)
