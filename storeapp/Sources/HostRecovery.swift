@@ -99,7 +99,7 @@ enum HostRecovery {
 
     private static func run(
         token: CancellationToken,
-        report: (String, Double) -> Void
+        report: @escaping (String, Double) -> Void
     ) async throws {
         let accountStore = AccountStore()
         let importedStore = ImportedCertificateStore()
