@@ -52,17 +52,25 @@
       "bundleIdentifier": "com.kdt.livecontainer",
       "category": "utilities",
       "developerName": "StickContainerチーム",
-      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.8.0/StickContainer.ipa",
+      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.9.0/StickContainer.ipa",
       "iconURL": "https://github.com/d51youkun/StickContainer/releases/download/nightly/AppIcon1024.png",
       "localizedDescription": "iOSアプリを実際にインストールせずに実行できます！\n\niPad最適化UI・完全日本語・高速起動対応。署名・インストール・リフレッシュとJIT有効化を1つに統合した内蔵アプリ「StickContainer」を同梱しています。",
       "name": "StickContainer",
-      "size": 28247836,
+      "size": 28247867,
       "subtitle": "iOSアプリを実際にインストールせずに実行できます！",
       "tintColor": "#0D61D9",
-      "version": "9.8.0",
-      "versionDate": "2026-12-06T07:41:58Z",
-      "versionDescription": "StickContainer 9.8.0",
+      "version": "9.9.0",
+      "versionDate": "2026-12-06T08:06:34Z",
+      "versionDescription": "- a-Shell でコマンドを1回実行すると、最新版 IPA のダウンロードとセットアップ画面（ウィザード）の表示まで自動で行うようになりました。\n- ウィザードは Pair → Account → Sign → Install の4ステップで、チェックを付けながら進められます（進み具合は端末に保存されます）。\n- ホストに stickcontainer:// の URL スキームを追加し、ウィザードのボタンからアプリを直接開けるようになりました。\n- 登録済みの Stick 系 App ID がある場合は、新規登録せずその App ID を使ってインストールします（9.8.0）。\n- バンドルID・アプリグループIDに変更はありません。",
       "versions": [
+        {
+          "buildVersion": "9.9.0",
+          "date": "2026-12-06T08:06:34Z",
+          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.9.0/StickContainer.ipa",
+          "localizedDescription": "StickContainer 9.9.0\n- a-Shell でコマンドを1回実行すると、最新版 IPA のダウンロードとセットアップ画面（ウィザード）の表示まで自動で行うようになりました。\n- ウィザードは Pair → Account → Sign → Install の4ステップで、チェックを付けながら進められます（進み具合は端末に保存されます）。\n- ホストに stickcontainer:// の URL スキームを追加し、ウィザードのボタンからアプリを直接開けるようになりました。\n- 登録済みの Stick 系 App ID がある場合は、新規登録せずその App ID を使ってインストールします（9.8.0）。\n- バンドルID・アプリグループIDに変更はありません。",
+          "size": 28247867,
+          "version": "9.9.0"
+        },
         {
           "buildVersion": "9.8.0",
           "date": "2026-12-06T07:41:58Z",
@@ -134,14 +142,6 @@
           "localizedDescription": "StickContainer 9.5.9\n- クラッシュログ全件（9.5.3〜9.5.7）を確認したところ、落ちる場所は2か所に集約されていました。StickStoreのマイアプリ読み込み時の「インストール済みアプリ一覧の取得」と、署名処理中の「UDID取得」です。どちらもデバイスから返ったデータ（plist）の読み取り処理でした。\n- さらに突き止めると、アプリの中に性質の違う2つのplist処理ライブラリが同居していて、関数名が衝突していたことが分かりました。デバイス接続用ライブラリ（Rust製）が作ったデータを、署名用ライブラリ（C言語製）の関数が別物として読みに行くため、存在しないメモリを読んで落ちていました。参考にしたStikDebugは片方しか使っていないため、この問題が起きていませんでした。\n- 署名用ライブラリ側の関数名をすべて専用の名前に付け替え、衝突しないようにしました。デバイスから返ったデータは、対応する正しいライブラリでだけ処理されます。\n- アプリ一覧・UDIDの読み取りを、データを丸ごと変換する方式から、必要な項目だけを1つずつ確認しながら読む方式に変えました。空データや想定外のデータが返っても、落ちずにエラーとして表示されます。\n- アプリ一覧の解放処理も、ライブラリ指定の正しい方法に合わせました。\n- 9.5.8の署名後検証（エンタイトルメントの一致確認）はそのまま維持しています。",
           "size": 28179152,
           "version": "9.5.9"
-        },
-        {
-          "buildVersion": "9.5.8",
-          "date": "2026-12-05T23:34:44Z",
-          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.8/StickContainer.ipa",
-          "localizedDescription": "StickContainer 9.5.8\n- 署名器（ldid）自体の出力は、公開IPAの実物で全Mach-Oのハッシュ・封印・エンタイトルメントが一致することを確認済みで、構造的には正しいものでした。\n- 残る有力候補は、署名時のエンタイトルメント対応付けがパスの末尾スラッシュの有無でずれる経路です。アプリ拡張（appex）がプロファイルのエンタイトルメントではなく、CI時代の仮チームIDのまま署名されると、インストールは通っても起動時に弾かれて黒画面になります。\n- 対応付けのキーを両側で標準化し、アプリ拡張にも確実にプロファイルのエンタイトルメントが届くようにしました。\n- 署名直後に、本体アプリと全アプリ拡張の署名済みエンタイトルメントを読み戻し、application-identifier とチームIDがプロファイルと一致するか確認します。\n- 一致しない場合はインストールせず、どの項目がどう食い違ったかを表示して中止します。壊れたパッケージが黙って入ることはなくなります。",
-          "size": 28180498,
-          "version": "9.5.8"
         }
       ]
     }
@@ -151,6 +151,15 @@
   "identifier": "com.altcontainerplus.source",
   "name": "StickContainer",
   "news": [
+    {
+      "appID": "com.kdt.livecontainer",
+      "caption": "a-Shell でコマンドを1回実行すると、最新版 IPA のダウンロードとセットアップ画面（ウィザード）の表示まで自動で行うようになりました。",
+      "date": "2026-12-06T08:06:34Z",
+      "identifier": "stickcontainer-9.9.0",
+      "notify": true,
+      "tintColor": "#0D61D9",
+      "title": "StickContainer 9.9.0"
+    },
     {
       "appID": "com.kdt.livecontainer",
       "caption": "StickContainer 9.8.0",
@@ -231,15 +240,6 @@
       "notify": true,
       "tintColor": "#0D61D9",
       "title": "StickContainer 9.5.9"
-    },
-    {
-      "appID": "com.kdt.livecontainer",
-      "caption": "署名器（ldid）自体の出力は、公開IPAの実物で全Mach-Oのハッシュ・封印・エンタイトルメントが一致することを確認済みで、構造的には正しいものでした。",
-      "date": "2026-12-05T23:34:44Z",
-      "identifier": "stickcontainer-9.5.8",
-      "notify": true,
-      "tintColor": "#0D61D9",
-      "title": "StickContainer 9.5.8"
     }
   ],
   "subtitle": "AltContainerPlus公式AltStoreソース",
