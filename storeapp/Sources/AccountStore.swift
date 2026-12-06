@@ -312,6 +312,37 @@ final class AccountStore: ObservableObject {
     /// was installed with. Settings shows the migration flow
     /// instead of an error in this state.
     @Published private(set) var certificateBlockedByInstallCertificate = false
+    /// True when the most recent takeover-allowed certificate
+    /// preparation had to revoke the certificate this app was
+    /// installed with in order to create the store's own
+    /// (SideStore-style single signing identity, 9.6.0).
+    /// Whoever observes this MUST reinstall the host with the
+    /// new certificate in the same run: the host's embedded
+    /// profile still points at the revoked certificate, so
+    /// leaving it would strand the host exactly like the
+    /// pre-9.5.1 revocation accidents. InstallCoordinator
+    /// checks (and clears) this after every signing
+    /// operation; HostRecovery reinstalls the host itself.
+    private(set) var certificateTakeoverOccurred = false
+
+    func resetCertificateTakeover() {
+        certificateTakeoverOccurred = false
+    }
+
+    /// In-operation memo of the prepared developer
+    /// certificate (9.6.0). Refresh signs every app through
+    /// developerCertificate(), whose reuse path otherwise
+    /// re-fetches the portal's certificate list once per
+    /// app — one network round trip, and one failure
+    /// point, per app. SideStore's refresh prepares its
+    /// certificate once and reuses it for the whole run;
+    /// this memo does the same. It is keyed to the stored
+    /// .p12's serial (checked locally, no portal call), so
+    /// a flow that replaces the stored certificate
+    /// invalidates it, and the clearing paths
+    /// (clearStoredDeveloperCertificate, createCertificate)
+    /// drop it explicitly as well.
+    private var preparedCertificateMemo: (serial: String, teamID: String, certificate: ALTCertificate, preparedAt: Date)?
     /// How this app was installed (team / signing certificate),
     /// auto-detected from the host's embedded provisioning
     /// profile. Shown in Settings under インストール情報.
@@ -803,7 +834,14 @@ final class AccountStore: ObservableObject {
     /// settings screen uses this to obtain the JIT-less
     /// certificate by signing in on the host itself, without
     /// going through StickStore first.
-    func prepareDeveloperCertificate() async throws -> Data {
+    ///
+    /// `allowInstallCertificateTakeover` (9.6.0) is for
+    /// callers that reinstall the host with the prepared
+    /// certificate in the same run (HostRecovery): preparation
+    /// may then take over from the install certificate
+    /// SideStore-style instead of throwing
+    /// `installCertificateOnly`. See developerCertificate().
+    func prepareDeveloperCertificate(allowInstallCertificateTakeover: Bool = false) async throws -> Data {
         // Fine-grained breadcrumbs (9.5.6): migration
         // recovery died inside this phase on device
         // (9.5.5, 「現在の証明書を確認しています…」)
@@ -812,7 +850,7 @@ final class AccountStore: ObservableObject {
         RecoveryDiagnosticsLog.step("証明書確認：セッション確保")
         let (_, session, team) = try await ensureSession()
         RecoveryDiagnosticsLog.step("証明書確認：証明書準備")
-        let certificate = try await developerCertificate(session: session, team: team)
+        let certificate = try await developerCertificate(session: session, team: team, allowInstallCertificateTakeover: allowInstallCertificateTakeover)
         RecoveryDiagnosticsLog.step("証明書確認：書き出し・同期")
         return try exportAndSyncDeveloperCertificate(certificate)
     }
@@ -942,6 +980,7 @@ final class AccountStore: ObservableObject {
         Keychain.remove(forKey: Keys.certificateP12)
         Keychain.remove(forKey: Keys.certificateSerial)
         CertMirror.clearDeveloper()
+        preparedCertificateMemo = nil
         hasDeveloperCertificate = false
         if clearRecord,
            let activeID = account?.appleID.lowercased(),
@@ -1132,7 +1171,41 @@ final class AccountStore: ObservableObject {
     /// The developer certificate for this machine: reuses the stored
     /// one while Apple still lists its serial number, otherwise
     /// creates (and stores) a new one.
-    func developerCertificate(session: ALTAppleAPISession, team: ALTTeam) async throws -> ALTCertificate {
+    ///
+    /// SideStore-style unification (9.6.0): the store's own
+    /// certificate — created through the signed-in Apple ID
+    /// and kept as a .p12 (cert + private key) in the
+    /// keychain + file mirror — is the ONE signing identity
+    /// for refresh, install, host recovery and the JIT-less
+    /// certificate sync, exactly like SideStore. When
+    /// `allowInstallCertificateTakeover` is true and the only
+    /// registered certificate is the one this app was
+    /// installed with (iLoader / E-Sign — its private key is
+    /// not on this device), preparation revokes it and
+    /// creates the store's own instead of throwing
+    /// `installCertificateOnly`, and sets
+    /// `certificateTakeoverOccurred`. Callers may only pass
+    /// true when the same run reinstalls the host with the
+    /// new certificate (the signing pipeline's callers are
+    /// all backed by InstallCoordinator, which guarantees
+    /// exactly that; HostRecovery reinstalls the host
+    /// itself). Launch / settings warm-up paths keep the
+    /// default false: no reinstall follows there, so the
+    /// install certificate stays protected.
+    func developerCertificate(session: ALTAppleAPISession, team: ALTTeam, allowInstallCertificateTakeover: Bool = false) async throws -> ALTCertificate {
+        // Same-operation memo (9.6.0): a certificate prepared
+        // moments ago for this team, still matching the
+        // stored .p12's serial, is reused without touching
+        // the portal again.
+        if let memo = preparedCertificateMemo,
+           memo.teamID == team.identifier,
+           Date().timeIntervalSince(memo.preparedAt) < 600,
+           let currentSerial = Keychain.string(forKey: Keys.certificateSerial) ?? CertMirror.developerSerial(),
+           InstallIdentity.normalizedSerial(currentSerial) == InstallIdentity.normalizedSerial(memo.serial) {
+            RecoveryDiagnosticsLog.step("証明書準備：準備済み証明書を再利用（同一処理内）")
+            markCertificateReady()
+            return memo.certificate
+        }
         RecoveryDiagnosticsLog.step("証明書準備：保存済み証明書の読み込み")
         // Reuse the stored .p12 while Apple still lists its
         // serial. The keychain is primary; the file mirror is the
@@ -1177,8 +1250,16 @@ final class AccountStore: ObservableObject {
            registered.contains(where: { InstallIdentity.normalizedSerial($0.serialNumber) == InstallIdentity.normalizedSerial(serial) }),
            let certificate = ALTCertificate(p12Data: p12, password: CertMirror.developerP12Password) {
             RecoveryDiagnosticsLog.step("証明書準備：保存済み証明書を再利用")
+            preparedCertificateMemo = (serial, team.identifier, certificate, Date())
             markCertificateReady()
             return certificate
+        }
+        // Creation routes through here so the new certificate
+        // is memoized for the rest of the operation (9.6.0).
+        func createAndMemoize() async throws -> ALTCertificate {
+            let created = try await createCertificate(session: session, team: team)
+            preparedCertificateMemo = (created.serialNumber, team.identifier, created, Date())
+            return created
         }
         // No usable local certificate. Work out how to reach one
         // WITHOUT destroying the certificate this app itself was
@@ -1201,12 +1282,28 @@ final class AccountStore: ObservableObject {
                 try? await AltAPI.revokeCertificate(existing, team: team, session: session)
             }
         } else if !installCertificates.isEmpty {
-            throw CertificatePreparationError.installCertificateOnly
+            guard allowInstallCertificateTakeover else {
+                throw CertificatePreparationError.installCertificateOnly
+            }
+            // SideStore-style takeover (9.6.0): the caller
+            // guarantees the host is reinstalled with the new
+            // certificate in the same run, so the install
+            // certificate may be revoked here. This is the
+            // state an external installer leaves behind every
+            // time it reinstalls the host (it revokes the
+            // store's certificate and registers its own), and
+            // until 9.5.9 the store-side refresh simply
+            // stopped here with the migration guidance.
+            RecoveryDiagnosticsLog.step("証明書準備：インストール証明書を失効して自前証明書へ移行（SideStore方式）")
+            for existing in installCertificates {
+                try await AltAPI.revokeCertificate(existing, team: team, session: session)
+            }
+            certificateTakeoverOccurred = true
         }
 
         do {
             RecoveryDiagnosticsLog.step("証明書準備：証明書作成")
-            return try await createCertificate(session: session, team: team)
+            return try await createAndMemoize()
         } catch {
             // A pending CSR (or a certificate the list above did
             // not reflect) can still block creation. Note the
@@ -1223,12 +1320,24 @@ final class AccountStore: ObservableObject {
             let nowRegistered = try await AltAPI.fetchCertificates(team: team, session: session)
             let nowOthers = nowRegistered.filter { !isInstallCertificate($0) }
             if nowOthers.isEmpty && !nowRegistered.isEmpty {
-                throw CertificatePreparationError.installCertificateOnly
+                guard allowInstallCertificateTakeover else {
+                    throw CertificatePreparationError.installCertificateOnly
+                }
+                // Only install certificate(s) block creation
+                // (e.g. a non-install certificate was revoked
+                // above but the install certificate remains).
+                // Take over the same way as the primary path.
+                RecoveryDiagnosticsLog.step("証明書準備：インストール証明書を失効して自前証明書へ移行（SideStore方式・再試行）")
+                for existing in nowRegistered where isInstallCertificate(existing) {
+                    try await AltAPI.revokeCertificate(existing, team: team, session: session)
+                    certificateTakeoverOccurred = true
+                }
+                return try await createAndMemoize()
             }
             for existing in nowOthers {
                 try? await AltAPI.revokeCertificate(existing, team: team, session: session)
             }
-            return try await createCertificate(session: session, team: team)
+            return try await createAndMemoize()
         }
     }
 
@@ -1236,6 +1345,10 @@ final class AccountStore: ObservableObject {
     /// its .p12 (keychain + file mirror), failing loudly if the
     /// data lands nowhere.
     private func createCertificate(session: ALTAppleAPISession, team: ALTTeam) async throws -> ALTCertificate {
+        // A new certificate supersedes any memoized one
+        // (9.6.0); developerCertificate re-memoizes the
+        // result for its own operation.
+        preparedCertificateMemo = nil
         let created = try await AltAPI.addCertificate(machineName: "StickStore", team: team, session: session)
         guard let privateKey = created.privateKey else {
             throw NSError(domain: "StickContainer", code: -33, userInfo: [NSLocalizedDescriptionKey: "作成した証明書の秘密鍵を取得できませんでした。もう一度お試しください。"])

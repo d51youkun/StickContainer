@@ -22,17 +22,18 @@
 //  No duplicate classes are introduced: this code exists
 //  exactly once, here.
 //
-//  The normal flow reuses the stored current certificate
-//  and does not revoke or create certificates. The
-//  explicit migration flow (9.5.3) covers the state the
-//  normal flow cannot: an external installer revoked the
-//  stored certificate and registered only its own install
-//  certificate, whose private key is not on the device.
-//  After destructive confirmation in the host UI, and
-//  only after tunnel/source/IPA preflight succeeds, it
-//  revokes that install certificate, creates the store's
-//  own certificate and reinstalls the host with it in the
-//  same run. After either flow completes, the host
+//  The flow reuses the stored current certificate when
+//  it is still registered. When an external installer
+//  revoked the stored certificate and registered only
+//  its own install certificate (whose private key is
+//  not on the device), preparation takes over from that
+//  certificate SideStore-style (9.6.0): only after
+//  tunnel/source/IPA preflight succeeds, it revokes the
+//  install certificate, creates the store's own
+//  certificate and reinstalls the host with it in the
+//  same run. Both C entry points below now run this one
+//  flow (until 9.5.9 the non-migration entry dead-ended
+//  in that state). After the flow completes, the host
 //  profile certificate and the JIT-less certificate are
 //  the same certificate again.
 //
@@ -218,21 +219,25 @@ enum HostRecovery {
         // install certificate, so preparation threw
         // installCertificateOnly and the button could only
         // tell the user to use StickStore/external tools.
-        // With explicit migration consent, replace that
-        // certificate here and continue the same reinstall.
+        //
+        // SideStore-style unification (9.6.0): this flow
+        // reinstalls the host with the prepared certificate
+        // in the same run, so preparation may take over
+        // from the install certificate — revoke it, create
+        // the store's own, continue — regardless of which
+        // recovery button started the flow. The former
+        // distinction (現在の証明書で入れ直す dead-ending at
+        // -53 unless 移行して復旧 was used) is gone;
+        // `allowMigration` remains only because the two C
+        // entry points below pass it.
         report("現在の証明書を確認しています…", -1)
         RefreshDiagnostics.step("現在の証明書を確認")
-        var migrationCompleted = false
-        do {
-            _ = try await accountStore.prepareDeveloperCertificate()
-        } catch CertificatePreparationError.installCertificateOnly {
-            guard allowMigration else {
-                throw NSError(domain: "StickContainer", code: -53, userInfo: [NSLocalizedDescriptionKey: "登録済みなのはインストール証明書だけで、その秘密鍵はこの端末にありません。下の「移行して復旧」から、証明書を作り直して本体を入れ直してください。"])
-            }
-            report("インストール証明書を失効して、新しい証明書を作成しています…", -1)
+        _ = try await accountStore.prepareDeveloperCertificate(allowInstallCertificateTakeover: true)
+        let migrationCompleted = accountStore.certificateTakeoverOccurred
+        if migrationCompleted {
+            report("インストール証明書を失効して、新しい証明書を作成しました", -1)
             RefreshDiagnostics.step("証明書を移行")
-            _ = try await accountStore.replaceInstallCertificateWithOwnCertificate()
-            migrationCompleted = true
+            accountStore.resetCertificateTakeover()
         }
 
         RefreshDiagnostics.step("本体の入れ直し（署名・インストール）")
@@ -271,11 +276,13 @@ public func stickStoreReinstallHostWithCurrentCertificate(
     }
 }
 
-/// Migration entry point (9.5.3): same reinstall, but if
-/// only the install certificate is registered (its private
-/// key is not on this device), revoke it, create the
-/// store's own certificate and continue. The host UI must
-/// show the destructive confirmation before calling this.
+/// Migration entry point (9.5.3): originally the only
+/// route allowed to revoke the install certificate and
+/// create the store's own. Since the 9.6.0 unification
+/// both entry points run the same flow (the reinstall
+/// itself is what makes the takeover safe); this one is
+/// kept because the host UI's migration button calls it,
+/// after its destructive confirmation.
 @_cdecl("StickStoreMigrateHostToOwnCertificate")
 public func stickStoreMigrateHostToOwnCertificate(
     _ progress: HostRecoveryProgressCallback?,

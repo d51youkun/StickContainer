@@ -37,6 +37,14 @@ final class InstallCoordinator: ObservableObject {
     /// best-effort rather than instant.
     private var cancelRequested = false
 
+    /// Whether the current top-level operation already
+    /// reinstalled the host (StickContainer itself) — tracked
+    /// so a SideStore-style certificate takeover (9.6.0)
+    /// knows whether it still owes the host a reinstall with
+    /// the new certificate before the operation may end.
+    /// Reset at the start of every top-level operation.
+    private var hostReinstalledInCurrentOperation = false
+
     func cancelCurrentOperation() {
         cancelRequested = true
         statusText = "キャンセルしています…"
@@ -81,6 +89,58 @@ final class InstallCoordinator: ObservableObject {
                 return await self.confirmSelfReinstall()
             }
         )
+        if SigningPipeline.isSelfReinstall(bundleID: prepared.bundleID) {
+            hostReinstalledInCurrentOperation = true
+        }
+    }
+
+    /// Completes a SideStore-style certificate takeover
+    /// (9.6.0). When certificate preparation revoked the
+    /// certificate the host was installed with and created
+    /// the store's own, the host's embedded profile still
+    /// points at the revoked certificate — the state that
+    /// broke JIT-less signing and guest launch in the
+    /// pre-9.5.1 accidents. SideStore heals this by
+    /// refreshing itself in the same run; here, if the
+    /// operation did not already reinstall the host, the
+    /// host is reinstalled now (newest source IPA, signed
+    /// with the store's own certificate, with the usual
+    /// transfer-then-confirm self-reinstall flow) before
+    /// the operation is allowed to finish. Throws with
+    /// recovery guidance when the reinstall cannot run, so
+    /// the user is never silently left with a stranded
+    /// host.
+    private func healHostAfterCertificateTakeoverIfNeeded(accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore?) async throws {
+        guard accountStore.certificateTakeoverOccurred else { return }
+        accountStore.resetCertificateTakeover()
+        guard !hostReinstalledInCurrentOperation else { return }
+        guard let identity = InstallIdentity.current(),
+              let hostBundleID = identity.hostBundleIdentifier else {
+            throw NSError(domain: "StickContainer", code: -61, userInfo: [NSLocalizedDescriptionKey: "証明書を作り直しましたが、本体のインストール情報を読み取れなかったため、本体を自動で入れ直せませんでした。このままアプリを閉じずに、本体設定 → Apple ID →「復旧」から本体を入れ直してください。"])
+        }
+        guard PairingStore.usablePairingFileURL() != nil else {
+            throw NSError(domain: "StickContainer", code: -62, userInfo: [NSLocalizedDescriptionKey: "証明書を作り直しましたが、ペアリングファイルが未設定のため、本体を自動で入れ直せませんでした。このままアプリを閉じずに、設定の「ペアリング」で作成してから、本体設定 → Apple ID →「復旧」で本体を入れ直してください。"])
+        }
+        guard await waitForConnectionIfNeeded() else {
+            throw NSError(domain: "StickContainer", code: -63, userInfo: [NSLocalizedDescriptionKey: "証明書を作り直しましたが、デバイスに接続できなかったため、本体を自動で入れ直せませんでした。LocalDevVPNをオンにして、本体設定 → Apple ID →「復旧」から本体を入れ直してください。"])
+        }
+        let store = sourceStore ?? SourceStore()
+        await store.refresh()
+        guard let sourceApp = store.sources.flatMap({ $0.apps }).first(where: {
+            hostBundleID == $0.bundleIdentifier || hostBundleID.hasPrefix($0.bundleIdentifier + ".")
+        }) else {
+            throw NSError(domain: "StickContainer", code: -64, userInfo: [NSLocalizedDescriptionKey: "証明書を作り直しましたが、ソースに本体アプリが見つからなかったため、本体を自動で入れ直せませんでした。ネットワーク接続を確認して、本体設定 → Apple ID →「復旧」から本体を入れ直してください。"])
+        }
+        statusText = "証明書を作り直したため、本体を入れ直しています…"
+        RefreshDiagnostics.step("証明書移行に伴う本体の入れ直し")
+        let installed = DeviceLink.InstalledAppInfo(
+            bundleID: hostBundleID,
+            name: "StickContainer",
+            version: "",
+            isDeveloperApp: true,
+            isUserApp: true
+        )
+        _ = try await performAdoptionRefresh(installed: installed, sourceApp: sourceApp, forcedMethod: .appleID, accountStore: accountStore, importedStore: importedStore)
     }
 
     var isCancelRequested: Bool { cancelRequested }
@@ -185,10 +245,12 @@ final class InstallCoordinator: ObservableObject {
 
     // MARK: Install
 
-    func install(method: SigningMethod, bundleIDOverride: String?, accountStore: AccountStore, importedStore: ImportedCertificateStore) {
+    func install(method: SigningMethod, bundleIDOverride: String?, accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore? = nil) {
         guard var preparedApp, let originalIPAURL else { return }
         Task {
             cancelRequested = false
+            accountStore.resetCertificateTakeover()
+            hostReinstalledInCurrentOperation = false
             isWorking = true
             progress = 0
             RefreshDiagnostics.begin("インストール: \(preparedApp.bundleID)")
@@ -218,6 +280,7 @@ final class InstallCoordinator: ObservableObject {
                 // which can differ from the requested ID when that
                 // explicit App ID belongs to another team.
                 try RefreshRegistry.register(bundleID: installedBundleID, name: preparedApp.name, method: method, originalIPA: originalIPAURL)
+                try await healHostAfterCertificateTakeoverIfNeeded(accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
                 completionMessage = "「\(preparedApp.name)」をインストールしました。"
                 dismissDetail()
             } catch {
@@ -269,9 +332,11 @@ final class InstallCoordinator: ObservableObject {
         }
     }
 
-    func refresh(record: RefreshRegistry.Record, accountStore: AccountStore, importedStore: ImportedCertificateStore) {
+    func refresh(record: RefreshRegistry.Record, accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore? = nil) {
         Task {
             cancelRequested = false
+            accountStore.resetCertificateTakeover()
+            hostReinstalledInCurrentOperation = false
             isWorking = true
             progress = 0
             RefreshDiagnostics.begin("リフレッシュ: \(record.bundleID)")
@@ -281,6 +346,7 @@ final class InstallCoordinator: ObservableObject {
             }
             do {
                 try await performRefresh(record: record, accountStore: accountStore, importedStore: importedStore)
+                try await healHostAfterCertificateTakeoverIfNeeded(accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
                 completionMessage = "「\(record.name)」をリフレッシュしました。"
             } catch {
                 errorMessage = error.localizedDescription
@@ -297,9 +363,11 @@ final class InstallCoordinator: ObservableObject {
     /// from the cached IPA like any store-managed app. This is
     /// what gives "My Apps" real refresh targets for apps the
     /// user already has — most importantly StickContainer itself.
-    func refreshAdoptable(installed: DeviceLink.InstalledAppInfo, sourceApp: SourceApp, accountStore: AccountStore, importedStore: ImportedCertificateStore) {
+    func refreshAdoptable(installed: DeviceLink.InstalledAppInfo, sourceApp: SourceApp, accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore? = nil) {
         Task {
             cancelRequested = false
+            accountStore.resetCertificateTakeover()
+            hostReinstalledInCurrentOperation = false
             isWorking = true
             progress = 0
             RefreshDiagnostics.begin("取り込みリフレッシュ: \(installed.bundleID)")
@@ -309,6 +377,7 @@ final class InstallCoordinator: ObservableObject {
             }
             do {
                 let result = try await performAdoptionRefresh(installed: installed, sourceApp: sourceApp, forcedMethod: nil, accountStore: accountStore, importedStore: importedStore)
+                try await healHostAfterCertificateTakeoverIfNeeded(accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
                 if result.finalBundleID == installed.bundleID {
                     completionMessage = "「\(installed.name)」をリフレッシュしました。次回からは通常のリフレッシュ対象になります。"
                 } else {
@@ -452,6 +521,8 @@ final class InstallCoordinator: ObservableObject {
         Task {
             isWorking = true
             cancelRequested = false
+            accountStore.resetCertificateTakeover()
+            hostReinstalledInCurrentOperation = false
             progress = 0
             defer { isWorking = false }
             do {
@@ -522,7 +593,7 @@ final class InstallCoordinator: ObservableObject {
     /// when invoked from the automation shortcut, the VPN tunnel
     /// may have only just been switched on. The connection probe
     /// itself also kicks the muxer, which speeds the tunnel up.
-    func refreshAll(accountStore: AccountStore, importedStore: ImportedCertificateStore) async -> (succeeded: Int, failed: Int, total: Int) {
+    func refreshAll(accountStore: AccountStore, importedStore: ImportedCertificateStore, sourceStore: SourceStore? = nil) async -> (succeeded: Int, failed: Int, total: Int) {
         // StickContainer itself goes last (9.5.7): its
         // reinstall terminates this process, so anything
         // queued after it would never run. The final
@@ -537,6 +608,8 @@ final class InstallCoordinator: ObservableObject {
         guard !records.isEmpty else { return (0, 0, 0) }
         isWorking = true
         cancelRequested = false
+        accountStore.resetCertificateTakeover()
+        hostReinstalledInCurrentOperation = false
         progress = 0
         RefreshDiagnostics.begin("全アプリリフレッシュ")
         defer {
@@ -562,6 +635,20 @@ final class InstallCoordinator: ObservableObject {
                 failed += 1
             }
             progress = Double(index + 1) / Double(records.count)
+        }
+        // SideStore-style takeover completion (9.6.0): if
+        // signing any app above revoked the install
+        // certificate and the host was not itself refreshed
+        // in this run, reinstall the host with the store's
+        // own certificate before reporting success.
+        if accountStore.certificateTakeoverOccurred {
+            do {
+                try await healHostAfterCertificateTakeoverIfNeeded(accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
+            } catch {
+                if errorMessage == nil {
+                    errorMessage = error.localizedDescription
+                }
+            }
         }
         statusText = nil
         return (succeeded, failed, records.count)

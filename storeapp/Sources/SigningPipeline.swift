@@ -193,12 +193,19 @@ final class SigningPipeline {
         progress("Apple IDでサインインしています…")
         let (_, session, team) = try await accountStore.ensureSession()
 
-        // Certificate before device registration: in the
-        // install-certificate-blocked state this fails
-        // immediately with the migration guidance, instead
-        // of after the device step has already run.
+        // Certificate before device registration.
+        // SideStore-style takeover is allowed here (9.6.0):
+        // pipeline signing is always followed by installing
+        // the signed app, and InstallCoordinator completes
+        // a takeover by reinstalling the host with the new
+        // certificate in the same run when the operation
+        // itself did not. Until 9.5.9 this call threw
+        // installCertificateOnly whenever an external
+        // installer had replaced the store's certificate
+        // with its own, so store-side refresh stopped dead
+        // even though signing in again could have fixed it.
         progress("証明書を準備しています…")
-        let certificate = try await accountStore.developerCertificate(session: session, team: team)
+        let certificate = try await accountStore.developerCertificate(session: session, team: team, allowInstallCertificateTakeover: true)
 
         progress("デバイスを登録しています…")
         // UDID without lockdownd (9.5.6): on device

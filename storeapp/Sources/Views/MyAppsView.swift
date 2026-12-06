@@ -365,7 +365,7 @@ struct MyAppsView: View {
                                 }
                                 Spacer()
                                 Button {
-                                    coordinator.refreshAdoptable(installed: item.installed, sourceApp: item.source, accountStore: accountStore, importedStore: importedStore)
+                                    coordinator.refreshAdoptable(installed: item.installed, sourceApp: item.source, accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
                                 } label: {
                                     Text("リフレッシュ")
                                         .font(.subheadline.weight(.bold))
@@ -447,7 +447,7 @@ struct MyAppsView: View {
             Spacer()
             if let record {
                 Button {
-                    coordinator.refresh(record: record, accountStore: accountStore, importedStore: importedStore)
+                    coordinator.refresh(record: record, accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.body.weight(.bold))
@@ -468,7 +468,7 @@ struct MyAppsView: View {
         .contextMenu {
             if let record {
                 Button {
-                    coordinator.refresh(record: record, accountStore: accountStore, importedStore: importedStore)
+                    coordinator.refresh(record: record, accountStore: accountStore, importedStore: importedStore, sourceStore: sourceStore)
                 } label: {
                     Label("更新（リフレッシュ）", systemImage: "arrow.clockwise")
                 }
