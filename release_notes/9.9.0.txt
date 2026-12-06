@@ -1,0 +1,32 @@
+StickContainer 9.9.0（rebuild）
+
+AppleJr の E-Sign 方式のコマンドインストール
+- a-Shell でコマンドを1回実行すると、最新版 IPA のダウンロードとセットアップ画面（ウィザード）の表示まで自動で行うようになりました。
+- ウィザードは Pair → Account → Sign → Install の4ステップで、チェックを付けながら進められます（進み具合は端末に保存されます）。
+- ホストに stickcontainer:// の URL スキームを追加し、ウィザードのボタンからアプリを直接開けるようになりました。
+
+
+LocalDevVPN に接続してから、a-Shell で次のコマンドを実行してください：
+
+curl -fsSL https://github.com/d51youkun/StickContainer/releases/download/nightly/install.sh | sh
+
+セットアップ画面（ウィザード）：
+https://d51youkun.github.io/StickContainer/setup/
+
+手順：
+1. 準備：Wi-Fi オン、LocalDevVPN 接続、設定 → プライバシーとセキュリティ → デベロッパモードをオン。上のコマンドを a-Shell で実行します。
+2. Pair：ペアリングは設定のデベロッパモードのところで作成するものです。StickContainer 本体の設定からペアリングを作成すると、StickStore へ自動で引き継がれます。
+3. Account：本体の設定 → Apple ID でサインインします。
+4. Sign：本体の設定 → Apple ID で証明書を用意します。KSign などで入れた証明書パッケージ（ZIP：.p12 ＋ プロファイル）がある場合は、StickStore の設定 →「証明書パッケージ（.zip）を選ぶ」から取り込めます（パスワードは自動で読み取り、証明書とプロファイルは自動配置されます）。その証明書で入れたアプリは StickStore からそのままリフレッシュできます。
+5. Install：ダウンロードした StickContainer.ipa を StickStore で開いてインストールします。本体の入れ直しは、本体の設定 → Apple ID →「復旧」から行います。
+
+
+- 登録済みの Stick 系 App ID がある場合は、新規登録せずその App ID を使ってインストールします（9.8.0）。
+- バンドルID・アプリグループIDに変更はありません。
+
+
+1. iloader 等で 9.9.0 を入れ直してください（証明書の削除・再作成はしないでください）。
+2. LocalDevVPN 接続 → a-Shell で上のコマンドを実行し、IPA がダウンロードされてウィザードが開くか確認してください。
+3. ウィザードの「StickContainer を開く」ボタンでアプリが開くか確認してください。
+4. 初回ペアリングから通す場合は、ペアリングを削除した状態で、ウィザードの Pair の手順どおりにデベロッパモードのところでペアリングを作成し、StickStore へ引き継がれるか確認してください。
+5. 止まる・落ちる場合は、表示された文言、またはファイルアプリの「StickContainer診断ログ.txt」を送ってください。

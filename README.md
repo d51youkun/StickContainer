@@ -63,13 +63,19 @@ https://github.com/d51youkun/StickContainer/releases/download/nightly/apps_esign
 
 ## ターミナルでインストール（a-Shell）
 
-LocalDevVPN に接続してから、a-Shell で次のコマンドを実行してください：
+AppleJr の E-Sign と同じ方式です。LocalDevVPN に接続してから、a-Shell で次のコマンドを実行してください：
 
 ```
 curl -fsSL https://github.com/d51youkun/StickContainer/releases/download/nightly/install.sh | sh
 ```
 
-あとは画面の案内に沿って進むだけです（準備 → ペアリング → ダウンロード → インストール）。ダウンロードした IPA は E-Sign / AltStore で開いてインストールしてください。
+コマンドが最新版 IPA をダウンロードして、セットアップ画面（ウィザード）を開きます：
+
+```
+https://d51youkun.github.io/StickContainer/setup/
+```
+
+あとは画面の案内に沿って進むだけです（Pair → Account → Sign → Install）。ペアリングは設定のデベロッパモードのところで作成し、StickStore へ自動で引き継がれます。KSign などで入れた証明書パッケージ（ZIP）がある場合は、StickStore の設定から取り込んで署名に使えます。
 
 ## 制限事項
 

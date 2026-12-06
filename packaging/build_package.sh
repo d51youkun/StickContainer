@@ -1,7 +1,7 @@
 #!/bin/bash
-# StickContainer 9.8.0 (rebuild) packaging.
+# StickContainer 9.9.0 (rebuild) packaging.
 # Mirrors upstream LiveContainer nightly (f7965ef) packaging, with:
-#   - host rebranded to "StickContainer", version 9.8.0
+#   - host rebranded to "StickContainer", version 9.9.0
 #   - the SideStore-based built-in store REMOVED entirely (no
 #     SideStoreApp.framework, no SideStoreSupport.framework, no
 #     sidestore URL schemes / app groups / settings toggle)
@@ -36,8 +36,33 @@ PLISTBUDDY=/usr/libexec/PlistBuddy
 
 # host rebrand + version
 $PLISTBUDDY -c "Set :CFBundleDisplayName StickContainer" "$INFO_PLIST"
-$PLISTBUDDY -c "Set :CFBundleShortVersionString 9.8.0" "$INFO_PLIST"
-$PLISTBUDDY -c "Set :CFBundleVersion 9.8.0" "$INFO_PLIST"
+$PLISTBUDDY -c "Set :CFBundleShortVersionString 9.9.0" "$INFO_PLIST"
+$PLISTBUDDY -c "Set :CFBundleVersion 9.9.0" "$INFO_PLIST"
+
+# 9.9.0: register the stickcontainer URL scheme on the host, in
+# addition to upstream's livecontainer scheme, so the setup wizard
+# (https://d51youkun.github.io/StickContainer/setup/) and shortcuts
+# can open the app with stickcontainer:// links. plistlib keeps
+# this idempotent and independent of the upstream plist layout.
+python3 - "$INFO_PLIST" <<'PYEOF'
+import plistlib, sys
+path = sys.argv[1]
+with open(path, 'rb') as f:
+    info = plistlib.load(f)
+url_types = info.setdefault('CFBundleURLTypes', [])
+schemes = [s for t in url_types for s in t.get('CFBundleURLSchemes', [])]
+if 'stickcontainer' not in schemes:
+    url_types.append({
+        'CFBundleTypeRole': 'Viewer',
+        'CFBundleURLName': 'com.kdt.livecontainer.stickcontainer',
+        'CFBundleURLSchemes': ['stickcontainer'],
+    })
+    with open(path, 'wb') as f:
+        plistlib.dump(info, f)
+    print('added stickcontainer URL scheme to host Info.plist')
+else:
+    print('stickcontainer URL scheme already present in host Info.plist')
+PYEOF
 
 # 9.4.5: guarantee an LC_RPATH entry exists on a binary,
 # adding it (and re-signing ad-hoc) when missing. StoreApp

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>StickContainer セットアップ</title>
+<style>
+  :root{
+    --bg:#0b1220; --card:#131f38; --card2:#0f1930; --line:#233457;
+    --text:#e8eefc; --sub:#9db1d8; --accent:#1f7bff; --accent2:#0a5cff;
+    --ok:#2fbf71; --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+    line-height:1.65; -webkit-text-size-adjust:100%;
+  }
+  .wrap{max-width:720px;margin:0 auto;padding:24px 16px 64px}
+  header{text-align:center;padding:20px 0 8px}
+  .logo{
+    width:76px;height:76px;margin:0 auto 12px;border-radius:20px;
+    background:linear-gradient(145deg,var(--accent),var(--accent2));
+    display:flex;align-items:center;justify-content:center;
+    font-size:38px;font-weight:800;color:#fff;
+    box-shadow:0 8px 24px rgba(10,92,255,.35);
+  }
+  h1{font-size:26px;margin:6px 0 4px}
+  .lead{color:var(--sub);margin:0 auto;max-width:560px}
+  .progress{
+    margin:22px 0 6px;background:var(--card2);border:1px solid var(--line);
+    border-radius:999px;height:12px;overflow:hidden;
+  }
+  .progress > div{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
+  .progress-label{color:var(--sub);font-size:13px;text-align:right;margin-bottom:14px}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:18px 18px 14px;margin:14px 0;
+  }
+  .card h2{font-size:19px;margin:0 0 4px;display:flex;align-items:center;gap:10px}
+  .stepnum{
+    flex:0 0 auto;width:30px;height:30px;border-radius:50%;
+    background:var(--accent2);color:#fff;font-size:15px;font-weight:700;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .card.done{border-color:var(--ok)}
+  .card.done .stepnum{background:var(--ok)}
+  .card p{margin:8px 0}
+  .card ol,.card ul{margin:8px 0 8px 0;padding-left:22px}
+  .card li{margin:5px 0}
+  .muted{color:var(--sub);font-size:14px}
+  code{
+    background:#0a1526;border:1px solid var(--line);border-radius:8px;
+    padding:1px 6px;font-size:13px;word-break:break-all;
+  }
+  .cmd{
+    background:#0a1526;border:1px solid var(--line);border-radius:12px;
+    padding:12px 14px;margin:10px 0;font-family:ui-monospace,Menlo,monospace;
+    font-size:13px;word-break:break-all;white-space:pre-wrap;
+  }
+  .btn{
+    display:inline-block;background:var(--accent2);color:#fff;text-decoration:none;
+    padding:11px 18px;border-radius:12px;font-weight:700;margin:8px 8px 4px 0;
+    border:0;font-size:15px;cursor:pointer;
+  }
+  .btn.secondary{background:transparent;border:1px solid var(--accent);color:#7db3ff}
+  .checkline{
+    display:flex;align-items:center;gap:10px;margin-top:12px;padding-top:12px;
+    border-top:1px solid var(--line);color:var(--sub);font-size:14px;
+  }
+  .checkline input{width:20px;height:20px;accent-color:var(--ok)}
+  .note{
+    background:#0d2b1d;border:1px solid #1d5c3d;color:#b9f4d4;border-radius:12px;
+    padding:10px 14px;font-size:14px;margin:10px 0;
+  }
+  .warn{
+    background:#2b240d;border:1px solid #5c4d1d;color:#f4e3b9;border-radius:12px;
+    padding:10px 14px;font-size:14px;margin:10px 0;
+  }
+  footer{color:var(--sub);font-size:13px;text-align:center;margin-top:28px}
+  a{color:#7db3ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">S</div>
+    <h1>StickContainer セットアップ</h1>
+    <p class="lead">a-Shell のコマンド1つから始めて、ペアリング → サインイン → 署名 → インストールまでを順番に案内します。チェックを付けると進み具合がこの端末に保存されます。</p>
+  </header>
+
+  <div class="progress"><div id="bar"></div></div>
+  <div class="progress-label" id="barLabel">0 / 4 完了</div>
+
+  <div class="card">
+    <h2>準備</h2>
+    <ul>
+      <li>Wi-Fi をオンにして、<strong>LocalDevVPN</strong> に接続する</li>
+      <li>設定 → プライバシーとセキュリティ → <strong>デベロッパモード</strong> をオンにする</li>
+      <li><strong>a-Shell</strong> で次のコマンドを実行する（最新版 IPA のダウンロードと、この画面を開くところまで自動で行います）</li>
+    </ul>
+    <div class="cmd">curl -fsSL https://github.com/d51youkun/StickContainer/releases/download/nightly/install.sh | sh</div>
+    <p class="muted">ダウンロードした <code>StickContainer.ipa</code> は、最後の「インストール」のステップで使います。</p>
+  </div>
+
+  <div class="card" id="step1">
+    <h2><span class="stepnum">1</span>ペアリング（Pair）</h2>
+    <p>ペアリングは、設定の<strong>デベロッパモードのところ</strong>で行うものです。StickContainer 本体から作成すると、そのまま内蔵ストア（StickStore）へ自動で引き継がれます。</p>
+    <ol>
+      <li>下のボタンで StickContainer を開く</li>
+      <li>本体の設定を開き、デベロッパモードのペアリング作成を選ぶ</li>
+      <li>画面の案内に沿って、設定 → プライバシーとセキュリティ → デベロッパモード の画面でペアリングを許可する（6桁コードの入力を求められる場合があります）</li>
+      <li>作成が終わると、ペアリングは StickStore へ自動転送されます。別途ファイルを用意する必要はありません</li>
+    </ol>
+    <a class="btn" href="stickcontainer://">StickContainer を開く</a>
+    <div class="checkline"><input type="checkbox" id="done1"><label for="done1">ペアリングが完了した</label></div>
+  </div>
+
+  <div class="card" id="step2">
+    <h2><span class="stepnum">2</span>サインイン（Account）</h2>
+    <ol>
+      <li>StickContainer を開いて、本体の設定 → <strong>Apple ID</strong> でサインインする（StickStore のアカウントタブからでもできます）</li>
+      <li>確認コード（2ファクタ認証）を求められたら入力する</li>
+    </ol>
+    <p class="muted">サインイン情報はこの端末の中だけで使われ、外部に送信されることはありません。</p>
+    <a class="btn" href="stickcontainer://">StickContainer を開く</a>
+    <div class="checkline"><input type="checkbox" id="done2"><label for="done2">サインインが完了した</label></div>
+  </div>
+
+  <div class="card" id="step3">
+    <h2><span class="stepnum">3</span>署名の準備（Sign）</h2>
+    <p>署名に使う証明書は、次のどちらかで用意できます。</p>
+    <ol>
+      <li><strong>Apple ID で用意する</strong>：本体の設定 → Apple ID →「Apple IDでログインして証明書を用意」を実行する</li>
+      <li><strong>証明書パッケージを使う</strong>：KSign などで入れた証明書パッケージ（ZIP：.p12 ＋ プロファイル）がある場合は、StickStore の設定 →「証明書パッケージ（.zip）を選ぶ」から取り込めます。パスワードはパッケージ内のメモから自動で読み取り、証明書とプロファイルは自動で配置されます</li>
+    </ol>
+    <div class="note">証明書パッケージで入れたアプリは、StickStore からそのままリフレッシュできます（取り込んだ証明書がそのまま使われます）。</div>
+    <a class="btn" href="stickcontainer://">StickContainer を開く</a>
+    <div class="checkline"><input type="checkbox" id="done3"><label for="done3">証明書の準備ができた</label></div>
+  </div>
+
+  <div class="card" id="step4">
+    <h2><span class="stepnum">4</span>インストール（Install）</h2>
+    <ol>
+      <li>準備のコマンドでダウンロードした <code>StickContainer.ipa</code> を、StickStore で開いてインストールする（ソースから最新版を入れる方法でも構いません）</li>
+      <li>自分の本体を入れ直す場合は、本体の設定 → Apple ID →「復旧」から行います。転送が終わると自動で閉じて入れ直されます</li>
+      <li>インストール後は、ホーム画面のアイコンからそのまま開けます</li>
+    </ol>
+    <div class="warn">証明書の削除・再作成はしないでください。入れ直しは上書きインストールで、そのままデータが引き継がれます。</div>
+    <a class="btn" href="stickcontainer://">StickContainer を開く</a>
+    <div class="checkline"><input type="checkbox" id="done4"><label for="done4">インストールが完了した</label></div>
+  </div>
+
+  <div class="card">
+    <h2>そのあとは</h2>
+    <ul>
+      <li>アプリのリフレッシュは StickStore の「マイアプリ」から行えます</li>
+      <li>困ったときは、StickContainer の「診断ログを共有」から診断ログを送ってください</li>
+      <li>最新版の確認とダウンロードは <a href="https://github.com/d51youkun/StickContainer/releases">Releases</a> から</li>
+    </ul>
+    <button class="btn secondary" id="resetBtn" type="button">チェックを最初からやり直す</button>
+  </div>
+
+  <footer>StickContainer セットアップガイド</footer>
+</div>
+
+<script>
+(function(){
+  var KEY = "stickcontainer-setup-progress-v1";
+  var ids = ["done1","done2","done3","done4"];
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch(e) { saved = {}; }
+  function refresh(){
+    var done = 0;
+    ids.forEach(function(id, i){
+      var box = document.getElementById(id);
+      var card = document.getElementById("step" + (i + 1));
+      if (box.checked) { done++; card.classList.add("done"); }
+      else { card.classList.remove("done"); }
+    });
+    document.getElementById("bar").style.width = (done / ids.length * 100) + "%";
+    document.getElementById("barLabel").textContent = done + " / " + ids.length + " 完了";
+  }
+  ids.forEach(function(id){
+    var box = document.getElementById(id);
+    box.checked = !!saved[id];
+    box.addEventListener("change", function(){
+      saved[id] = box.checked;
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch(e) {}
+      refresh();
+    });
+  });
+  document.getElementById("resetBtn").addEventListener("click", function(){
+    saved = {};
+    try { localStorage.removeItem(KEY); } catch(e) {}
+    ids.forEach(function(id){ document.getElementById(id).checked = false; });
+    refresh();
+  });
+  refresh();
+})();
+</script>
+</body>
+</html>

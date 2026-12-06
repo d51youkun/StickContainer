@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
 
 env:
-  ACP_VERSION: "9.8.0"
+  ACP_VERSION: "9.9.0"
 
 jobs:
   build:
-    name: Build StickContainer 9.8.0 (rebuild)
+    name: Build StickContainer 9.9.0 (rebuild)
     runs-on: xcode-27
     env:
       scheme: LiveContainer
@@ -232,7 +232,7 @@ jobs:
           path: out/StickContainer-Lite.ipa
 
   release:
-    name: Release rebuild-9.8.0
+    name: Release rebuild-9.9.0
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -253,14 +253,14 @@ jobs:
         continue-on-error: true
         with:
           name: StickContainer-Refresh.shortcut
-      - name: Publish release rebuild-9.8.0
+      - name: Publish release rebuild-9.9.0
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: rebuild-9.8.0
-          name: StickContainer 9.8.0
+          tag_name: rebuild-9.9.0
+          name: StickContainer 9.9.0
           prerelease: false
           make_latest: true
-          body_path: release_notes/9.8.0.txt
+          body_path: release_notes/9.9.0.txt
           files: |
             StickContainer.ipa
             StickContainer-Lite.ipa
@@ -274,6 +274,10 @@ jobs:
         # release, so users can update entirely from the source in
         # the built-in store. The nightly IPAs themselves are not
         # touched — only the two JSON assets are replaced.
+        # 9.9.0: the a-Shell command installer (.github/install.sh)
+        # is re-uploaded to the nightly assets in the same step, so
+        # the documented curl command always serves the current
+        # script (it resolves the newest release at runtime).
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -282,7 +286,7 @@ jobs:
             --ipa StickContainer.ipa \
             --notes "release_notes/$ACP_VERSION.txt" \
             --repo-dir .
-          gh release upload nightly .github/apps_altcontainerplus.json .github/apps_esign.json .github/AppIcon1024.png --clobber
+          gh release upload nightly .github/apps_altcontainerplus.json .github/apps_esign.json .github/AppIcon1024.png .github/install.sh --clobber
           if [ -f StickContainer-Refresh.shortcut ]; then
             gh release upload nightly StickContainer-Refresh.shortcut --clobber
           fi
