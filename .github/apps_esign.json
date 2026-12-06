@@ -52,17 +52,25 @@
       "bundleIdentifier": "com.kdt.livecontainer",
       "category": "utilities",
       "developerName": "StickContainerチーム",
-      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.7.0/StickContainer.ipa",
+      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.8.0/StickContainer.ipa",
       "iconURL": "https://github.com/d51youkun/StickContainer/releases/download/nightly/AppIcon1024.png",
       "localizedDescription": "iOSアプリを実際にインストールせずに実行できます！\n\niPad最適化UI・完全日本語・高速起動対応。署名・インストール・リフレッシュとJIT有効化を1つに統合した内蔵アプリ「StickContainer」を同梱しています。",
       "name": "StickContainer",
-      "size": 28216827,
+      "size": 28247836,
       "subtitle": "iOSアプリを実際にインストールせずに実行できます！",
       "tintColor": "#0D61D9",
-      "version": "9.7.0",
-      "versionDate": "2026-12-06T06:52:14Z",
-      "versionDescription": "StickContainer 9.7.0",
+      "version": "9.8.0",
+      "versionDate": "2026-12-06T07:41:58Z",
+      "versionDescription": "StickContainer 9.8.0",
       "versions": [
+        {
+          "buildVersion": "9.8.0",
+          "date": "2026-12-06T07:41:58Z",
+          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.8.0/StickContainer.ipa",
+          "localizedDescription": "StickContainer 9.8.0\n",
+          "size": 28247836,
+          "version": "9.8.0"
+        },
         {
           "buildVersion": "9.7.0",
           "date": "2026-12-06T06:52:14Z",
@@ -134,14 +142,6 @@
           "localizedDescription": "StickContainer 9.5.8\n- 署名器（ldid）自体の出力は、公開IPAの実物で全Mach-Oのハッシュ・封印・エンタイトルメントが一致することを確認済みで、構造的には正しいものでした。\n- 残る有力候補は、署名時のエンタイトルメント対応付けがパスの末尾スラッシュの有無でずれる経路です。アプリ拡張（appex）がプロファイルのエンタイトルメントではなく、CI時代の仮チームIDのまま署名されると、インストールは通っても起動時に弾かれて黒画面になります。\n- 対応付けのキーを両側で標準化し、アプリ拡張にも確実にプロファイルのエンタイトルメントが届くようにしました。\n- 署名直後に、本体アプリと全アプリ拡張の署名済みエンタイトルメントを読み戻し、application-identifier とチームIDがプロファイルと一致するか確認します。\n- 一致しない場合はインストールせず、どの項目がどう食い違ったかを表示して中止します。壊れたパッケージが黙って入ることはなくなります。",
           "size": 28180498,
           "version": "9.5.8"
-        },
-        {
-          "buildVersion": "9.5.7",
-          "date": "2026-12-05T17:26:59Z",
-          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.7/StickContainer.ipa",
-          "localizedDescription": "StickContainer 9.5.7\n- StickContainer自身をリフレッシュ／復旧で上書きインストールする場合、パッケージの転送が完了した時点で「アプリを終了してインストールしますか？」と確認を表示します。\n- 「インストールして終了」を押すまでは最終インストールを開始しません。キャンセルした場合はインストールせずに中止します。\n- インストール開始後は、アプリの置き換えに伴ってStickContainerが自動的に終了します。終了後、もう一度開いてください。\n- 自己再インストールによる終了を記録してからインストールを実行するため、次回起動時に「インストール実行（FFI）の途中でアプリが終了しました」というエラーは表示されません。\n- 代わりに、上書きインストールに伴う正常な終了であることと、証明書の一致状態を確認するよう案内します。\n- 「すべてのアプリをリフレッシュ」ではStickContainer自身を最後に処理し、途中で終了して残りのアプリが未処理になることを防ぎます。",
-          "size": 28177123,
-          "version": "9.5.7"
         }
       ]
     }
@@ -151,6 +151,15 @@
   "identifier": "com.d51youkun.altcontainerplus.esign",
   "name": "StickContainer",
   "news": [
+    {
+      "appID": "com.kdt.livecontainer",
+      "caption": "StickContainer 9.8.0",
+      "date": "2026-12-06T07:41:58Z",
+      "identifier": "stickcontainer-9.8.0",
+      "notify": true,
+      "tintColor": "#0D61D9",
+      "title": "StickContainer 9.8.0"
+    },
     {
       "appID": "com.kdt.livecontainer",
       "caption": "StickContainer 9.7.0",
@@ -231,15 +240,6 @@
       "notify": true,
       "tintColor": "#0D61D9",
       "title": "StickContainer 9.5.8"
-    },
-    {
-      "appID": "com.kdt.livecontainer",
-      "caption": "StickContainer自身をリフレッシュ／復旧で上書きインストールする場合、パッケージの転送が完了した時点で「アプリを終了してインストールしますか？」と確認を表示します。",
-      "date": "2026-12-05T17:26:59Z",
-      "identifier": "stickcontainer-9.5.7",
-      "notify": true,
-      "tintColor": "#0D61D9",
-      "title": "StickContainer 9.5.7"
     }
   ],
   "subtitle": "AltContainerPlus公式E-Signソース",
