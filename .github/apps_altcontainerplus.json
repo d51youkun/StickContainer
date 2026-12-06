@@ -52,17 +52,25 @@
       "bundleIdentifier": "com.kdt.livecontainer",
       "category": "utilities",
       "developerName": "StickContainerチーム",
-      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.6.3/StickContainer.ipa",
+      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.6.4/StickContainer.ipa",
       "iconURL": "https://github.com/d51youkun/StickContainer/releases/download/nightly/AppIcon1024.png",
       "localizedDescription": "iOSアプリを実際にインストールせずに実行できます！\n\niPad最適化UI・完全日本語・高速起動対応。署名・インストール・リフレッシュとJIT有効化を1つに統合した内蔵アプリ「StickContainer」を同梱しています。",
       "name": "StickContainer",
-      "size": 28235944,
+      "size": 28233351,
       "subtitle": "iOSアプリを実際にインストールせずに実行できます！",
       "tintColor": "#0D61D9",
-      "version": "9.6.3",
-      "versionDate": "2026-12-06T02:33:36Z",
-      "versionDescription": "StickContainer 9.6.3",
+      "version": "9.6.4",
+      "versionDate": "2026-12-06T05:57:44Z",
+      "versionDescription": "- これまでは、転送が終わったあとに「アプリを終了してインストールしますか？」という確認が出て、「インストールして終了」を押すまで止まっていました。\n- 9.6.4からは確認なしで、そのままインストールが始まります。インストールが始まるとアプリは自動的に終了します。終了後、もう一度開いてください。\n- 本体の「復旧」からでも、StickStoreのリフレッシュからでも、同じ動きになります。\n- これまでは、診断ログがうまく作られていないことがありました。\n- 9.6.4からは、自己再インストールの直前に、診断ログ一式（クラッシュ記録・署名スナップショット・各ログの末尾を1ファイルにまとめたもの）がアプリのフォルダへ必ず書き出されます。入れ直したあとのアプリが起動しなくても、記録は残ります。\n- 「診断ログを共有」を押したときも、その場で最新の診断ログを作り直してから共有します。",
       "versions": [
+        {
+          "buildVersion": "9.6.4",
+          "date": "2026-12-06T05:57:44Z",
+          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.6.4/StickContainer.ipa",
+          "localizedDescription": "StickContainer 9.6.4\n- これまでは、転送が終わったあとに「アプリを終了してインストールしますか？」という確認が出て、「インストールして終了」を押すまで止まっていました。\n- 9.6.4からは確認なしで、そのままインストールが始まります。インストールが始まるとアプリは自動的に終了します。終了後、もう一度開いてください。\n- 本体の「復旧」からでも、StickStoreのリフレッシュからでも、同じ動きになります。\n- これまでは、診断ログがうまく作られていないことがありました。\n- 9.6.4からは、自己再インストールの直前に、診断ログ一式（クラッシュ記録・署名スナップショット・各ログの末尾を1ファイルにまとめたもの）がアプリのフォルダへ必ず書き出されます。入れ直したあとのアプリが起動しなくても、記録は残ります。\n- 「診断ログを共有」を押したときも、その場で最新の診断ログを作り直してから共有します。\n- 診断ログは、アプリのフォルダの「StickContainer診断ログ.txt」と、Store フォルダ内の Library/DiagnosticsLog.txt に保存されます（どちらも最新1件のみ）。",
+          "size": 28233351,
+          "version": "9.6.4"
+        },
         {
           "buildVersion": "9.6.3",
           "date": "2026-12-06T02:33:36Z",
@@ -134,14 +142,6 @@
           "localizedDescription": "StickContainer 9.5.5\n- デバイス接続ライブラリ（idevice）のログをファイルへ出力するようにしました。万一また終了しても、次回起動時に原因の手がかりが残ります。\n- トンネル接続時に更新されるペアリングファイルを、接続のたびに書き戻して保存するようにしました。古いペアリング情報のまま接続を繰り返す状態を防ぎます。\n- 接続確認をトンネル確立のみに軽量化しました（lockdowndへの接続は接続確認では行いません）。\n- 接続後の各処理（AFC接続・転送・インストール実行など）を診断ログへ個別に記録します。終了した場合は、復旧画面に出る前回終了ステップの文言で、どの処理で終了したか特定できます。\n- 接続処理中に画面が固まらないよう、ロックの持ち方を見直しました。\n- 共有アカウントファイルの読み込みを寛容にしました。古いバージョンで書かれたファイルや、一部が壊れたファイルでも、アカウント全体が消えた扱いになりません。\n- 読み取れない共有アカウントファイルは、上書き前にバックアップを残します。\n- 証明書を読み取れなかった場合でも、保存済みの証明書データを消さないようにしました（「証明書なし」が固定化するのを防ぎます）。\n- 片側でサインアウト状態を検知しても、もう片側の証明書やセッションを消さないようにしました。\n- 設定画面・Apple ID画面・アカウント画面で、行の背景をセクションごとに不透明化しました（従来はフォーム全体への指定で、実際には行へ届いていませんでした）。\n- フォーム自体の半透明なスクロール背景を隠し、画面遷移やスクロールで前の画面・前の位置の文字が透けて二重に見える状態を防ぎます。\n- 「移行して復旧」が「トンネル接続完了」の直後で終了せず完走し、証明書が「一致」になるか\n- 終了する場合は、本体設定 → Apple ID →「復旧」に出る前回終了ステップの文言（今回は処理ごとに細かく分かれています）\n- StickStoreが開いてエラー表示のOK後に終了しなくなったか\n- 入れ直し後にサインイン状態と証明書が残っているか\n- 設定画面・Apple ID画面の文字二重描画が減ったか\n- JITレス診断が通るか\n- 本体リフレッシュが完走するか",
           "size": 28147603,
           "version": "9.5.5"
-        },
-        {
-          "buildVersion": "9.5.4",
-          "date": "2026-12-05T15:33:36Z",
-          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.4/StickContainer.ipa",
-          "localizedDescription": "StickContainer 9.5.4\n- 本体側からStickStoreの機能を読み込む際、シンボルを本体全体へ公開しない方式（RTLD_LOCAL）に変更しました。署名・接続用ライブラリが本体側の同名ライブラリへ干渉する可能性をなくします。\n- 接続確認を、インストール済みアプリ全件の取得から、トンネル接続とUDID取得だけの軽量確認に変更しました。\n- 復旧の前段で本体アプリを確認するための全アプリ一覧取得もやめ、プロファイルから分かる本体のバンドルIDをそのまま使うようにしました。\n- Bonjourで解決したRemotePairingポートを保存し、本体側の復旧ではそのポートを再利用します。本体プロセスから改めてBonjour探索しなくて済むようになります。保存ポートで接続に失敗した場合は破棄して再探索し、1回だけ再試行します。\n- 接続の各段階（ポート探索・ポート確定・トンネル接続・接続完了）を診断ログへ記録します。\n- 本体設定 → Apple ID →「復旧」に、前回の復旧／リフレッシュがどのステップの途中で終了したかを表示します。\n- もし今回も接続待ちで終了する場合は、その文言をそのまま報告してください。終了箇所を特定できます。\n- 本体設定、Apple ID画面、JITレス診断、システムアプリ設定、StickStoreのアカウント／設定／アプリ情報画面で、行の背景を不透明なグループ背景にしました。半透明の行越しにスクロール前の文字が透けて二重に見える状態を防ぎます。\n- 強制していた最小行高（54pt）を外しました。複数行の行で実際の内容高さと競合していた可能性があります。\n- 「移行して復旧」が接続待ちで終了せず完走し、証明書が「一致」になるか\n- 終了する場合は、本体設定 → Apple ID →「復旧」に出る前回終了ステップの文言\n- 設定画面・Apple ID画面の文字二重描画が減ったか\n- StickStoreが開いた瞬間／表示後数秒で落ちなくなったか\n- JITレス診断が通るか\n- 本体リフレッシュが完走するか",
-          "size": 27791829,
-          "version": "9.5.4"
         }
       ]
     }
@@ -151,6 +151,15 @@
   "identifier": "com.altcontainerplus.source",
   "name": "StickContainer",
   "news": [
+    {
+      "appID": "com.kdt.livecontainer",
+      "caption": "これまでは、転送が終わったあとに「アプリを終了してインストールしますか？」という確認が出て、「インストールして終了」を押すまで止まっていました。",
+      "date": "2026-12-06T05:57:44Z",
+      "identifier": "stickcontainer-9.6.4",
+      "notify": true,
+      "tintColor": "#0D61D9",
+      "title": "StickContainer 9.6.4"
+    },
     {
       "appID": "com.kdt.livecontainer",
       "caption": "StickContainer 9.6.3",
@@ -231,15 +240,6 @@
       "notify": true,
       "tintColor": "#0D61D9",
       "title": "StickContainer 9.5.5"
-    },
-    {
-      "appID": "com.kdt.livecontainer",
-      "caption": "本体側からStickStoreの機能を読み込む際、シンボルを本体全体へ公開しない方式（RTLD_LOCAL）に変更しました。署名・接続用ライブラリが本体側の同名ライブラリへ干渉する可能性をなくします。",
-      "date": "2026-12-05T15:33:36Z",
-      "identifier": "stickcontainer-9.5.4",
-      "notify": true,
-      "tintColor": "#0D61D9",
-      "title": "StickContainer 9.5.4"
     }
   ],
   "subtitle": "AltContainerPlus公式AltStoreソース",
