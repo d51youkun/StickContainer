@@ -508,8 +508,20 @@ struct SettingsView: View {
                     HStack {
                         Text("バージョン")
                         Spacer()
-                        Text("1.0.0（StickStore 9.6.2）")
+                        Text("1.0.0（StickStore 9.6.3）")
                             .foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text("クラッシュ記録")
+                        Spacer()
+                        Text(CrashRecorder.latestEventSummary)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    if let crashHeadline = CrashRecorder.crashHeadline {
+                        Text(crashHeadline)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.red)
                     }
                     Text("StickStoreは、StickContainerに内蔵されたストアアプリです。署名・インストール・リフレッシュを担当します。署名まわりはAltStoreのAltSign、デバイス接続はStikDebugのideviceライブラリを使っています。")
                         .stikGuidance()

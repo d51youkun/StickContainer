@@ -429,6 +429,7 @@ enum LaunchDiagnostics {
 
     static func step(_ step: String) {
         guard SharedAccountStorage.isStoreGuest else { return }
+        CrashRecorder.noteStep(step)
         lock.lock()
         defer { lock.unlock() }
         append("STEP \(step)\n")
@@ -512,6 +513,7 @@ enum RecoveryDiagnosticsLog {
     /// therefore cannot reference the store-only
     /// RefreshDiagnostics.
     static func step(_ step: String) {
+        CrashRecorder.noteStep(step)
         stepLock.lock()
         defer { stepLock.unlock() }
         guard FileManager.default.fileExists(atPath: activeMarkerURL.path),

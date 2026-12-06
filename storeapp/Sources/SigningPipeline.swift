@@ -465,6 +465,7 @@ final class SigningPipeline {
                 }
             }
         }
+        Self.recordSigningSnapshotIfSelfReinstall(prepared: prepared, certificate: certificate, profiles: profiles)
         return prepared.bundleID
     }
 
@@ -482,6 +483,76 @@ final class SigningPipeline {
         // path above); ALTSigner's 2020-era signatures are
         // rejected by installd on iOS 27.3 (0xe8008029).
         try LdidSigner.signApp(at: prepared.appURL, certificate: pair.certificate, provisioningProfiles: [pair.profile])
+        Self.recordSigningSnapshotIfSelfReinstall(prepared: prepared, certificate: pair.certificate, profiles: [pair.profile])
+    }
+
+    /// Signing snapshot for the in-app crash record
+    /// (9.6.3). When the app being signed is
+    /// StickContainer itself, the package produced here is
+    /// about to replace the running app; if the reinstalled
+    /// build then fails to launch with no system crash log
+    /// (the 9.6.2 state), this snapshot — left in the
+    /// preserved data container — is what lets the next
+    /// working launch (e.g. after an iloader reinstall)
+    /// compare what was signed against what the launch
+    /// markers say ran. Records the certificate serial
+    /// used, each profile's application-identifier / team
+    /// / expiry, and the entitlements actually signed into
+    /// the app and every appex (re-read fresh, like
+    /// LdidSigner's own post-signing verification).
+    private static func recordSigningSnapshotIfSelfReinstall(prepared: PreparedApp, certificate: ALTCertificate, profiles: [ALTProvisioningProfile]) {
+        guard isSelfReinstall(bundleID: prepared.bundleID) else { return }
+        var lines: [String] = []
+        lines.append("対象: \(prepared.bundleID)")
+        lines.append("使用証明書シリアル: \(certificate.serialNumber)")
+        if let identity = InstallIdentity.current(), !identity.certificateSerials.isEmpty {
+            lines.append("現在の埋め込み証明書シリアル: \(identity.certificateSerials.joined(separator: ", "))")
+        }
+        let expiryFormatter = DateFormatter()
+        expiryFormatter.locale = Locale(identifier: "en_US_POSIX")
+        expiryFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        for profile in profiles {
+            let expiry = profile.expirationDate.map { expiryFormatter.string(from: $0) } ?? "不明"
+            lines.append("プロファイル: application-identifier=\(profile.bundleIdentifier) / チーム=\(profile.teamIdentifier) / 有効期限=\(expiry)")
+        }
+        lines.append("署名済みエンタイトルメント:")
+        var bundleURLs: [URL] = [prepared.appURL]
+        let plugIns = prepared.appURL.appendingPathComponent("PlugIns", isDirectory: true)
+        if let appexURLs = try? FileManager.default.contentsOfDirectory(at: plugIns, includingPropertiesForKeys: nil) {
+            bundleURLs += appexURLs
+                .filter { $0.pathExtension == "appex" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
+        for bundleURL in bundleURLs {
+            guard let app = ALTApplication(fileURL: bundleURL) else {
+                lines.append("- \(bundleURL.lastPathComponent): 読み取り不可")
+                continue
+            }
+            // ALTApplication.entitlements is keyed by
+            // ALTEntitlement (a string typedef); flatten to
+            // plain string keys for the summary.
+            let entitlements: [String: Any] = Dictionary(
+                uniqueKeysWithValues: app.entitlements.map { ($0.key.rawValue, $0.value) }
+            )
+            var parts: [String] = []
+            for key in ["application-identifier", "com.apple.developer.team-identifier", "get-task-allow"] {
+                if let value = entitlements[key] {
+                    parts.append("\(key)=\(String(describing: value))")
+                }
+            }
+            for key in ["application-groups", "keychain-access-groups"] {
+                if let value = entitlements[key] as? [String] {
+                    parts.append("\(key)=[\(value.joined(separator: ", "))]")
+                }
+            }
+            let highlighted = ["application-identifier", "com.apple.developer.team-identifier", "get-task-allow", "application-groups", "keychain-access-groups"]
+            let otherKeys = entitlements.keys.filter { !highlighted.contains($0) }.sorted()
+            if !otherKeys.isEmpty {
+                parts.append("その他キー: \(otherKeys.joined(separator: ", "))")
+            }
+            lines.append("- \(app.bundleIdentifier): \(parts.joined(separator: " / "))")
+        }
+        CrashRecorder.recordSigningSnapshot(lines.joined(separator: "\n"))
     }
 
     /// Whether an identifier from Apple's list endpoints

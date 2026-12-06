@@ -1,7 +1,7 @@
 #!/bin/bash
-# StickContainer 9.6.2 (rebuild) packaging.
+# StickContainer 9.6.3 (rebuild) packaging.
 # Mirrors upstream LiveContainer nightly (f7965ef) packaging, with:
-#   - host rebranded to "StickContainer", version 9.6.2
+#   - host rebranded to "StickContainer", version 9.6.3
 #   - the SideStore-based built-in store REMOVED entirely (no
 #     SideStoreApp.framework, no SideStoreSupport.framework, no
 #     sidestore URL schemes / app groups / settings toggle)
@@ -36,8 +36,8 @@ PLISTBUDDY=/usr/libexec/PlistBuddy
 
 # host rebrand + version
 $PLISTBUDDY -c "Set :CFBundleDisplayName StickContainer" "$INFO_PLIST"
-$PLISTBUDDY -c "Set :CFBundleShortVersionString 9.6.2" "$INFO_PLIST"
-$PLISTBUDDY -c "Set :CFBundleVersion 9.6.2" "$INFO_PLIST"
+$PLISTBUDDY -c "Set :CFBundleShortVersionString 9.6.3" "$INFO_PLIST"
+$PLISTBUDDY -c "Set :CFBundleVersion 9.6.3" "$INFO_PLIST"
 
 # 9.4.5: guarantee an LC_RPATH entry exists on a binary,
 # adding it (and re-signing ad-hoc) when missing. StoreApp

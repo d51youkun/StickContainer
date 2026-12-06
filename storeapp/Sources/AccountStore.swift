@@ -410,6 +410,13 @@ final class AccountStore: ObservableObject {
     }
 
     init() {
+        // In-app crash record (9.6.3): install the crash
+        // handlers and mark the launch start. The C
+        // constructor (CrashRecorderBootstrap.c) normally
+        // does this at image load; this call is the
+        // fallback for any context where the constructor
+        // did not run, and is a no-op when it did.
+        CrashRecorder.bootstrap()
         // Earliest store object at launch: start the launch
         // breadcrumb log here (9.5.0) so a crash in account
         // loading itself is named on the next launch. No-op

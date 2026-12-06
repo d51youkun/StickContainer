@@ -41,6 +41,10 @@ enum RefreshDiagnostics {
     /// synchronously so the line survives a crash inside the
     /// step itself.
     static func step(_ step: String) {
+        // Crash record (9.6.3): keep the signal handlers'
+        // current-step buffer in sync so a crash record
+        // names the step that was in flight.
+        CrashRecorder.noteStep(step)
         lock.lock()
         defer { lock.unlock() }
         append("STEP \(step)\n")

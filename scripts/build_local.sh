@@ -186,9 +186,12 @@ file "$REPO_ROOT/storeapp/Vendor/AltSignBuild/AltSign.framework/AltSign"
 mkdir -p "$UPSTREAM_DIR/Vendor/AltSignBuild"
 rm -rf "$UPSTREAM_DIR/Vendor/AltSignBuild/AltSign.framework"
 cp -r "$REPO_ROOT/storeapp/Vendor/AltSignBuild/AltSign.framework" "$UPSTREAM_DIR/Vendor/AltSignBuild/"
-for f in AccountStore AnisetteClient Keychain CertMirror InstallIdentity SharedAccountStorage; do
+for f in AccountStore AnisetteClient Keychain CertMirror InstallIdentity SharedAccountStorage CrashRecorder; do
     cp "$REPO_ROOT/storeapp/Sources/$f.swift" "$UPSTREAM_DIR/LiveContainerSwiftUI/Utilities/"
 done
+# 9.6.3: クラッシュ記録の早期組み込み用 C コンストラクタも
+# ホストへコピーする（CI と同じ工程）。
+cp "$REPO_ROOT/storeapp/Sources/CrashRecorderBootstrap.c" "$UPSTREAM_DIR/LiveContainerSwiftUI/Utilities/"
 cp "$TMP_DIR/altsign/AltSign/Resources/apple.pem" "$REPO_ROOT/packaging/apple.pem"
 cp "$TMP_DIR/altsign/AltSign/Resources/apple.pem" "$UPSTREAM_DIR/LiveContainerSwiftUI/apple.pem"
 # 9.4.2: AltSign は動的フレームワークを本体アプリに1本だけ同梱する

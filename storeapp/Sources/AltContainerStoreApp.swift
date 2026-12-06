@@ -13,6 +13,14 @@ import SwiftUI
 
 @main
 struct AltContainerStoreApp: App {
+    init() {
+        // In-app crash record (9.6.3): earliest Swift point
+        // of the store — install handlers and mark the
+        // launch start (normally already done by the C
+        // constructor at image load; idempotent).
+        CrashRecorder.bootstrap()
+    }
+
     @StateObject private var accountStore = AccountStore()
     @StateObject private var sourceStore = SourceStore()
     @StateObject private var importedStore = ImportedCertificateStore()
@@ -30,6 +38,10 @@ struct AltContainerStoreApp: App {
                 .environmentObject(coordinator)
                 .tint(SettingsStore.accentColor)
                 .task {
+                    // In-app crash record (9.6.3): the root
+                    // view is on screen — the launch reached
+                    // UI display.
+                    CrashRecorder.markLaunchCompleted()
                     // Safe mode (9.5.2): the previous launch
                     // died mid-sequence (on device: UI shown,
                     // dead 1-2 seconds later as the delayed

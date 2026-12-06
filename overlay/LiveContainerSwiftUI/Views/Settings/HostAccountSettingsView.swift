@@ -260,6 +260,18 @@ struct HostAccountSettingsView: View {
                     .foregroundStyle(storeLaunchStateColor)
                     .multilineTextAlignment(.trailing)
             }
+            HStack {
+                Text("クラッシュ記録")
+                Spacer()
+                Text(CrashRecorder.latestEventSummary)
+                    .font(.body.weight(.semibold))
+                    .multilineTextAlignment(.trailing)
+            }
+            if let crashHeadline = CrashRecorder.crashHeadline {
+                Text(crashHeadline)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.red)
+            }
             switch RecoveryDiagnosticsLog.previousRunState() {
             case .interrupted(let interruptedStep):
                 Text("前回の復旧／リフレッシュは「\(interruptedStep)」の途中でアプリが終了しました。もう一度実行してください。繰り返す場合は、この文言をそのまま報告してください。")
@@ -435,7 +447,7 @@ struct HostAccountSettingsView: View {
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var urls: [URL] = []
-        for name in ["idevice_log.txt", "RefreshDiagnostics.log", "RefreshDiagnostics-last.log", "LaunchDiagnostics.log"] {
+        for name in ["idevice_log.txt", "RefreshDiagnostics.log", "RefreshDiagnostics-last.log", "LaunchDiagnostics.log", "CrashRecord.txt"] {
             let source = library.appendingPathComponent(name)
             guard FileManager.default.fileExists(atPath: source.path) else { continue }
             let dest = dir.appendingPathComponent(name)
@@ -451,6 +463,7 @@ struct HostAccountSettingsView: View {
         証明書の一致: \(jitLessCertificateMatchesInstallProfile == true ? "一致" : (jitLessCertificateMatchesInstallProfile == false ? "不一致" : "確認できません"))
         StickStore前回起動: \(storeLaunchStateText)
         前回の復旧／リフレッシュ終了ステップ: \(previousRunStateText)
+        クラッシュ記録の最終イベント: \(CrashRecorder.latestEventSummary)
         同梱ファイル: \(urls.map { $0.lastPathComponent }.joined(separator: ", "))
         """
         let summaryURL = dir.appendingPathComponent("概要.txt")
