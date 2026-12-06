@@ -445,8 +445,7 @@ enum ExpiryCalculator {
     static func daysRemaining(for record: RefreshRegistry.Record,
                               importedStore: ImportedCertificateStore) -> Int? {
         if record.method == SigningMethod.importedCertificate.rawValue,
-           importedStore.profileBundleIdentifier == record.bundleID,
-           let expiration = importedStore.profileExpirationDate {
+           let expiration = importedStore.signingPair(for: record.bundleID)?.profile.expirationDate {
             return Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()),
                                                    to: Calendar.current.startOfDay(for: expiration)).day
         }

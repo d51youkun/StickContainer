@@ -40,6 +40,10 @@ struct SettingsView: View {
     @State private var pendingProfileURL: URL?
     @State private var p12Password = ""
     @State private var certificateMessage: String?
+    @State private var importingPackage = false
+    @State private var pendingPackageURL: URL?
+    @State private var packagePassword = ""
+    @State private var packageNeedsPassword = false
 
     @State private var targetIP: String = SettingsStore.targetIP
     @State private var pairingPort: String = SettingsStore.remotePairingPortOverride
@@ -338,29 +342,33 @@ struct SettingsView: View {
 
                 // MARK: Certificate import
                 Section {
-                    if importedStore.hasCertificate {
+                    // Imported pairs (9.8.0: multiple pairs,
+                    // selected per app by profile bundle ID).
+                    ForEach(importedStore.pairs) { pair in
                         HStack {
-                            Text("プロファイル")
-                            Spacer()
-                            Text(importedStore.profileName ?? "")
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        HStack {
-                            Text("バンドルID")
-                            Spacer()
-                            Text(importedStore.profileBundleIdentifier ?? "")
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        if let expiration = importedStore.profileExpirationDate {
-                            HStack {
-                                Text("有効期限")
-                                Spacer()
-                                Text(expiration.formatted(date: .abbreviated, time: .omitted))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pair.profileName ?? pair.profileBundleIdentifier)
+                                    .lineLimit(1)
+                                Text(pair.profileBundleIdentifier)
+                                    .font(.subheadline)
                                     .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                if let expiration = pair.profileExpirationDate {
+                                    Text("有効期限: \(expiration.formatted(date: .abbreviated, time: .omitted))")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
+                            Spacer()
+                            Button(role: .destructive) {
+                                importedStore.removePair(id: pair.id)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.plain)
                         }
+                    }
+                    if importedStore.hasCertificate {
                         Button("証明書を書き出す（.p12＋プロファイル）") {
                             let urls = importedStore.exportFiles()
                             if !urls.isEmpty {
@@ -368,42 +376,56 @@ struct SettingsView: View {
                             }
                         }
                         .font(.body.weight(.semibold))
-                        Button("証明書を削除", role: .destructive) {
+                        Button("証明書をすべて削除", role: .destructive) {
                             importedStore.removeAll()
                         }
                         .font(.body.weight(.semibold))
-                    } else {
-                        Button("証明書（.p12）を選ぶ") { importingP12 = true }
-                        .font(.body.weight(.semibold))
-                        Button("プロファイル（.mobileprovision）を選ぶ") { importingProfile = true }
-                        .font(.body.weight(.semibold))
-                        if pendingP12URL != nil || pendingProfileURL != nil {
-                            if let pendingP12URL {
-                                Text("証明書: \(pendingP12URL.lastPathComponent)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if let pendingProfileURL {
-                                Text("プロファイル: \(pendingProfileURL.lastPathComponent)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            SecureField(".p12のパスワード", text: $p12Password)
-                            Button("この証明書で署名できるようにする") {
-                                importCertificate()
-                            }
-                            .font(.body.weight(.semibold))
-                            .disabled(pendingP12URL == nil || pendingProfileURL == nil)
+                    }
+                    // Package import (khoindvn-style ZIP for
+                    // ESign / KSign): p12 + profiles + password
+                    // are placed automatically.
+                    Button("証明書パッケージ（.zip）を選ぶ") { importingPackage = true }
+                    .font(.body.weight(.semibold))
+                    if let pendingPackageURL, packageNeedsPassword {
+                        Text("パッケージ: \(pendingPackageURL.lastPathComponent)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        SecureField("証明書のパスワード", text: $packagePassword)
+                        Button("パスワードで取り込む") {
+                            importPackage(password: packagePassword)
                         }
-                        if let certificateMessage {
-                            Text(certificateMessage)
-                                .stikMessage(.red)
+                        .font(.body.weight(.semibold))
+                    }
+                    Button("証明書（.p12）を選ぶ") { importingP12 = true }
+                    .font(.body.weight(.semibold))
+                    Button("プロファイル（.mobileprovision）を選ぶ") { importingProfile = true }
+                    .font(.body.weight(.semibold))
+                    if pendingP12URL != nil || pendingProfileURL != nil {
+                        if let pendingP12URL {
+                            Text("証明書: \(pendingP12URL.lastPathComponent)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
+                        if let pendingProfileURL {
+                            Text("プロファイル: \(pendingProfileURL.lastPathComponent)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        SecureField(".p12のパスワード", text: $p12Password)
+                        Button("この証明書で署名できるようにする") {
+                            importCertificate()
+                        }
+                        .font(.body.weight(.semibold))
+                        .disabled(pendingP12URL == nil || pendingProfileURL == nil)
+                    }
+                    if let certificateMessage {
+                        Text(certificateMessage)
+                            .stikMessage(.red)
                     }
                 } header: {
                     Text("証明書インポート署名")
                 } footer: {
-                    Text("E-Sign等で使っている.p12と.mobileprovisionのペアで署名できます（Apple ID不要）。プロファイルにこのデバイスのUDIDが含まれている必要があります。証明書の書き出し（吸い出し）もここからできます。なお、StickContainer本体のJITなしモード用証明書は、本体の設定にある「StickStoreから証明書をインポート」でこのストアからそのまま取り込めるため、書き出しは不要です。")
+                    Text("E-Sign等で使っている.p12と.mobileprovisionのペアで署名できます（Apple ID不要）。証明書配布サイトのZIPパッケージは「証明書パッケージ（.zip）を選ぶ」から取り込めば、証明書・プロファイル・パスワードが自動で配置されます。その証明書で入れたアプリは、プロファイルが一致するペアが自動で選ばれて、このストアからリフレッシュできます。プロファイルにこのデバイスのUDIDが含まれている必要があります。証明書の書き出し（吸い出し）もここからできます。なお、StickContainer本体のJITなしモード用証明書は、本体の設定にある「StickStoreから証明書をインポート」でこのストアからそのまま取り込めるため、書き出しは不要です。")
                         .font(.subheadline)
                 }
                 .stikOpaqueGroupedRows()
@@ -508,7 +530,7 @@ struct SettingsView: View {
                     HStack {
                         Text("バージョン")
                         Spacer()
-                        Text("1.0.0（StickStore 9.7.0）")
+                        Text("1.0.0（StickStore 9.8.0）")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
@@ -550,6 +572,14 @@ struct SettingsView: View {
                     }
                 case .failure(let error):
                     pairingMessage = error.localizedDescription
+                }
+            }
+            .fileImporter(isPresented: $importingPackage, allowedContentTypes: [.zip, .data, .item]) { result in
+                if case .success(let url) = result {
+                    pendingPackageURL = url
+                    packageNeedsPassword = false
+                    packagePassword = ""
+                    importPackage(password: nil)
                 }
             }
             .fileImporter(isPresented: $importingP12, allowedContentTypes: [.data, .item]) { result in
@@ -638,6 +668,30 @@ struct SettingsView: View {
             self.pendingP12URL = nil
             self.pendingProfileURL = nil
             p12Password = ""
+        } catch {
+            certificateMessage = error.localizedDescription
+        }
+    }
+
+    /// Certificate package (ZIP) import. With no password,
+    /// the store tries the passwords inside the package
+    /// first; only when the certificate still cannot be
+    /// opened does the password field appear (the picked ZIP
+    /// is kept and retried with the entered password).
+    private func importPackage(password: String?) {
+        guard let pendingPackageURL else { return }
+        do {
+            _ = try importedStore.importPackage(zipURL: pendingPackageURL, password: password)
+            // Success is visible as the new pair(s) in the
+            // list above; certificateMessage is error-only
+            // (rendered red).
+            certificateMessage = nil
+            self.pendingPackageURL = nil
+            packageNeedsPassword = false
+            packagePassword = ""
+        } catch CertificatePackageError.passwordRequired {
+            packageNeedsPassword = true
+            certificateMessage = CertificatePackageError.passwordRequired.localizedDescription
         } catch {
             certificateMessage = error.localizedDescription
         }

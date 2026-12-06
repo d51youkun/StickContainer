@@ -201,7 +201,20 @@ final class InstallCoordinator: ObservableObject {
         guard FileManager.default.fileExists(atPath: cached.path) else {
             throw NSError(domain: "StickContainer", code: -30, userInfo: [NSLocalizedDescriptionKey: "キャッシュしたIPAが見つかりません。再度インストールしてください。"])
         }
-        let method = SigningMethod(rawValue: record.method) ?? .appleID
+        var method = SigningMethod(rawValue: record.method) ?? .appleID
+        if method == .importedCertificate,
+           importedStore.signingPair(for: record.bundleID) == nil,
+           accountStore.isSignedIn {
+            // The pair this app was refreshed with is gone
+            // (removed, or replaced by a package whose
+            // profiles no longer cover it). Fall back to the
+            // Apple ID flow for this run instead of failing
+            // outright; the record keeps its method, so
+            // re-importing the pair restores the original
+            // route.
+            RefreshDiagnostics.step("取り込み証明書が無いためApple ID方式でリフレッシュ")
+            method = .appleID
+        }
         let finalBundleID = try await installer.install(
             ipaURL: cached,
             targetBundleID: record.bundleID,
@@ -279,8 +292,14 @@ final class InstallCoordinator: ObservableObject {
         let method: SigningMethod
         if let forcedMethod {
             method = forcedMethod
-        } else if let pair = importedStore.signingPair(),
-                  AppInstaller.profile(pair.profile.bundleIdentifier, matches: installed.bundleID) {
+        } else if importedStore.signingPair(for: installed.bundleID) != nil {
+            // A pair covering this app's bundle ID is
+            // imported (9.8.0 per-app pair selection): this
+            // is the external-certificate case — the app was
+            // installed with that certificate (ESign / KSign
+            // + a distributed certificate package), so it is
+            // refreshed with the same certificate and no
+            // Apple ID portal work.
             method = .importedCertificate
         } else if accountStore.isSignedIn {
             method = .appleID

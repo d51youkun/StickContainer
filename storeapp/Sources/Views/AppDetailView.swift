@@ -117,7 +117,7 @@ struct AppDetailView: View {
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                 } else {
-                                    Text("設定タブで.p12と.mobileprovisionを取り込んでください。")
+                                    Text("設定タブで証明書パッケージ（.zip）または.p12と.mobileprovisionを取り込んでください。")
                                         .stikMessage(.orange)
                                 }
                             }

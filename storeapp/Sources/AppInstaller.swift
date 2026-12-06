@@ -24,6 +24,15 @@
 //  imported certificate pair (E-Sign etc.) skips the
 //  portal steps and signs directly.
 //
+//  9.8.0 additions, inside the same flow: (1) when the team
+//  already owns the target's team-suffixed App ID (the
+//  StickContainer / StickStore IDs another installer
+//  registered), the install reuses that ID instead of
+//  registering a new one; (2) imported signing picks the
+//  pair whose profile covers the app, so apps installed
+//  with an external certificate package refresh with that
+//  same certificate.
+//
 //  Kept from before, because they are not the install
 //  mechanism: AccountStore (account / certificate custody),
 //  PairingStore + DeviceLink tunnel establishment,
@@ -276,7 +285,7 @@ final class AppInstaller {
         try await registerDeviceIfNeeded(session: session, team: team)
 
         progress("App IDとプロファイルを準備しています…", 0.2)
-        let profiles = try await fetchProfiles(prepared: prepared, session: session, team: team)
+        let profiles = try await fetchProfiles(prepared: &prepared, session: session, team: team)
 
         progress("署名しています…", 0.4)
         RefreshDiagnostics.step("署名")
@@ -334,9 +343,35 @@ final class AppInstaller {
     /// identifier (group IDs are globally unique, so the
     /// original app's groups cannot be registered verbatim
     /// under the user's team — result code 35).
-    private func fetchProfiles(prepared: PreparedApp, session: ALTAppleAPISession, team: ALTTeam) async throws -> [ALTProvisioningProfile] {
+    private func fetchProfiles(prepared: inout PreparedApp, session: ALTAppleAPISession, team: ALTTeam) async throws -> [ALTProvisioningProfile] {
         RefreshDiagnostics.step("App ID一覧の取得")
         var existingAppIDs = try await AltAPI.fetchAppIDs(team: team, session: session)
+
+        // Registered-variant reuse (9.8.0): when this team
+        // already has the target's team-suffixed App ID —
+        // the "<bundleID>.<TEAMID>" form iLoader / AltStore
+        // register, which is how the StickContainer /
+        // StickStore App IDs exist in the user's account —
+        // install under THAT ID instead of registering the
+        // base ID as a new App ID. App ID slots are scarce
+        // (10 per 7 days on free accounts), and installing
+        // under the registered Stick ID is also what makes
+        // the install land on the existing on-device app
+        // rather than as a separate copy. The rewrite moves
+        // the whole family (extensions follow by prefix), so
+        // the per-app lookup below then matches each
+        // registered ID exactly. Only the exact team-ID
+        // suffix counts: an unrelated registered ID that
+        // merely extends the base ID ("com.foo.bar.free")
+        // must never capture an install of "com.foo.bar".
+        if !existingAppIDs.contains(where: { Self.identifier($0.bundleIdentifier, matches: prepared.bundleID, teamID: team.identifier) }) {
+            let variant = prepared.bundleID + "." + team.identifier
+            if existingAppIDs.contains(where: { $0.bundleIdentifier.caseInsensitiveCompare(variant) == .orderedSame }) {
+                RefreshDiagnostics.step("登録済みApp IDを再利用: \(variant)")
+                try rewriteBundleID(prepared: &prepared, newBundleID: variant)
+            }
+        }
+
         var appGroupsCache: [ALTAppGroup]?
         var profiles: [ALTProvisioningProfile] = []
 
@@ -477,8 +512,14 @@ final class AppInstaller {
     // MARK: Sign (imported certificate)
 
     private func signWithImportedCertificate(prepared: PreparedApp, importedStore: ImportedCertificateStore, progress: @escaping (String, Double) -> Void) throws {
-        guard let pair = importedStore.signingPair() else {
-            throw NSError(domain: "StickContainer", code: -21, userInfo: [NSLocalizedDescriptionKey: "証明書が読み込まれていません。設定から.p12と.mobileprovisionを取り込んでください。"])
+        // Per-app pair selection (9.8.0): with several
+        // imported pairs (e.g. from certificate packages),
+        // the pair whose profile covers this app is chosen
+        // automatically — that is what lets an app installed
+        // with an external certificate be refreshed with the
+        // same certificate, no portal involved.
+        guard let pair = importedStore.signingPair(for: prepared.bundleID) else {
+            throw NSError(domain: "StickContainer", code: -21, userInfo: [NSLocalizedDescriptionKey: "このアプリに対応する証明書が読み込まれていません。設定から証明書パッケージ（.zip）または.p12と.mobileprovisionを取り込んでください。"])
         }
         guard Self.profile(pair.profile.bundleIdentifier, matches: prepared.bundleID) else {
             throw InstallerError.profileBundleIDMismatch(profile: pair.profile.bundleIdentifier, app: prepared.bundleID)
