@@ -52,17 +52,25 @@
       "bundleIdentifier": "com.kdt.livecontainer",
       "category": "utilities",
       "developerName": "StickContainerチーム",
-      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.6.2/StickContainer.ipa",
+      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.6.3/StickContainer.ipa",
       "iconURL": "https://github.com/d51youkun/StickContainer/releases/download/nightly/AppIcon1024.png",
       "localizedDescription": "iOSアプリを実際にインストールせずに実行できます！\n\niPad最適化UI・完全日本語・高速起動対応。署名・インストール・リフレッシュとJIT有効化を1つに統合した内蔵アプリ「StickContainer」を同梱しています。",
       "name": "StickContainer",
-      "size": 28198056,
+      "size": 28235944,
       "subtitle": "iOSアプリを実際にインストールせずに実行できます！",
       "tintColor": "#0D61D9",
-      "version": "9.6.2",
-      "versionDate": "2026-12-06T01:57:42Z",
-      "versionDescription": "- 復旧／リフレッシュの途中で「Application Group feature should be enabled before associating the Application Groups for bundle. (1200)」と表示されて止まる問題を直しました。",
+      "version": "9.6.3",
+      "versionDate": "2026-12-06T02:33:36Z",
+      "versionDescription": "StickContainer 9.6.3",
       "versions": [
+        {
+          "buildVersion": "9.6.3",
+          "date": "2026-12-06T02:33:36Z",
+          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.6.3/StickContainer.ipa",
+          "localizedDescription": "StickContainer 9.6.3\n",
+          "size": 28235944,
+          "version": "9.6.3"
+        },
         {
           "buildVersion": "9.6.2",
           "date": "2026-12-06T01:57:42Z",
@@ -134,14 +142,6 @@
           "localizedDescription": "StickContainer 9.5.4\n- 本体側からStickStoreの機能を読み込む際、シンボルを本体全体へ公開しない方式（RTLD_LOCAL）に変更しました。署名・接続用ライブラリが本体側の同名ライブラリへ干渉する可能性をなくします。\n- 接続確認を、インストール済みアプリ全件の取得から、トンネル接続とUDID取得だけの軽量確認に変更しました。\n- 復旧の前段で本体アプリを確認するための全アプリ一覧取得もやめ、プロファイルから分かる本体のバンドルIDをそのまま使うようにしました。\n- Bonjourで解決したRemotePairingポートを保存し、本体側の復旧ではそのポートを再利用します。本体プロセスから改めてBonjour探索しなくて済むようになります。保存ポートで接続に失敗した場合は破棄して再探索し、1回だけ再試行します。\n- 接続の各段階（ポート探索・ポート確定・トンネル接続・接続完了）を診断ログへ記録します。\n- 本体設定 → Apple ID →「復旧」に、前回の復旧／リフレッシュがどのステップの途中で終了したかを表示します。\n- もし今回も接続待ちで終了する場合は、その文言をそのまま報告してください。終了箇所を特定できます。\n- 本体設定、Apple ID画面、JITレス診断、システムアプリ設定、StickStoreのアカウント／設定／アプリ情報画面で、行の背景を不透明なグループ背景にしました。半透明の行越しにスクロール前の文字が透けて二重に見える状態を防ぎます。\n- 強制していた最小行高（54pt）を外しました。複数行の行で実際の内容高さと競合していた可能性があります。\n- 「移行して復旧」が接続待ちで終了せず完走し、証明書が「一致」になるか\n- 終了する場合は、本体設定 → Apple ID →「復旧」に出る前回終了ステップの文言\n- 設定画面・Apple ID画面の文字二重描画が減ったか\n- StickStoreが開いた瞬間／表示後数秒で落ちなくなったか\n- JITレス診断が通るか\n- 本体リフレッシュが完走するか",
           "size": 27791829,
           "version": "9.5.4"
-        },
-        {
-          "buildVersion": "9.5.3",
-          "date": "2026-12-05T14:59:58Z",
-          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.3/StickContainer.ipa",
-          "localizedDescription": "StickContainer 9.5.3\n- 外部インストーラで本体を入れ直した際に、保存済みのStickStore証明書が失効し、登録済みなのが外部インストーラのインストール証明書だけになっていました。\n- その証明書の秘密鍵は端末内にないため、「現在の証明書で本体を入れ直す」では署名できませんでした。\n- 保存済みアカウントには古い証明書が残っていたため「証明書あり」と表示されていましたが、その証明書はもう登録済みではありませんでした。\n- 本体設定 → Apple ID →「復旧」に「移行して復旧（証明書を作り直して本体を入れ直す）」を追加しました。StickStoreを開かなくても実行できます。\n- 現在の証明書が使える場合は、失効・再作成せずそのまま本体を入れ直します。\n- 登録済みなのがインストール証明書だけの場合は、明示確認のうえでその証明書を失効し、新しい証明書を作成して、本体を新しい証明書で入れ直すまで一括で行います。\n- 失効前に、ペアリング、LocalDevVPN接続、ソース、最新版IPAのダウンロードまで確認します。接続やダウンロードに失敗した場合は、証明書を変更せずに止まります。\n- 古い保存済み証明書のコピーは移行時に破棄します。復旧成功時は、JITなしモード用証明書も新しい証明書へ同期します。\n- StickStore設定でも、証明書不一致の状態から「移行する」を選べるようにしました。\n- 「移行して復旧」が完走し、証明書が「一致」になるか\n- StickStoreが開いた瞬間／表示後数秒で落ちなくなったか\n- JITレス診断が通るか\n- 本体リフレッシュが完走するか",
-          "size": 27775115,
-          "version": "9.5.3"
         }
       ]
     }
@@ -151,6 +151,15 @@
   "identifier": "com.d51youkun.altcontainerplus.esign",
   "name": "StickContainer",
   "news": [
+    {
+      "appID": "com.kdt.livecontainer",
+      "caption": "StickContainer 9.6.3",
+      "date": "2026-12-06T02:33:36Z",
+      "identifier": "stickcontainer-9.6.3",
+      "notify": true,
+      "tintColor": "#0D61D9",
+      "title": "StickContainer 9.6.3"
+    },
     {
       "appID": "com.kdt.livecontainer",
       "caption": "復旧／リフレッシュの途中で「Application Group feature should be enabled before associating the Application Groups for bundle. (1200)」と表示されて止まる問題を直しました。",
@@ -231,15 +240,6 @@
       "notify": true,
       "tintColor": "#0D61D9",
       "title": "StickContainer 9.5.4"
-    },
-    {
-      "appID": "com.kdt.livecontainer",
-      "caption": "外部インストーラで本体を入れ直した際に、保存済みのStickStore証明書が失効し、登録済みなのが外部インストーラのインストール証明書だけになっていました。",
-      "date": "2026-12-05T14:59:58Z",
-      "identifier": "stickcontainer-9.5.3",
-      "notify": true,
-      "tintColor": "#0D61D9",
-      "title": "StickContainer 9.5.3"
     }
   ],
   "subtitle": "AltContainerPlus公式E-Signソース",
