@@ -1,0 +1,16 @@
+StickContainer 9.6.2
+
+
+- 復旧／リフレッシュの途中で「Application Group feature should be enabled before associating the Application Groups for bundle. (1200)」と表示されて止まる問題を直しました。
+原因は、App ID の準備で「アプリグループの割り当て」を「グループ機能の有効化」より先に実行していたことです。Apple 側は、機能が有効になる前にグループを関連付けるとエラー（1200）を返します。
+9.6.2 では、まず App ID の機能（Application Groups）を有効化してからグループを割り当てる順序に直しました。あわせて、万一 1200 が返った場合は、機能を有効化し直して割り当てを1回だけ自動でやり直します。
+このエラーは、アカウント側で App ID が新しくグループ機能が未有効な場合に初めて出るものでした（今回の実機報告のアカウントが該当）。
+
+
+curl -fsSL https://github.com/d51youkun/StickContainer/releases/download/nightly/install.sh | sh
+
+
+1. iloader 等で 9.6.2 を入れ直してください（証明書の削除・再作成はしないでください）。
+2. 本体設定 → Apple ID →「復旧」で、「現在の証明書で本体を入れ直す」または「移行して復旧」を実行し、(1200) のエラーが出ずに完走するか確認してください。
+3. 完走後に証明書が「一致」になるか、StickStore が開くかもあわせて確認してください。
+4. 途中で別のエラー文言が出た場合は、その文言をそのまま送ってください。

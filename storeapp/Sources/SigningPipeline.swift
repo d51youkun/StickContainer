@@ -337,6 +337,28 @@ final class SigningPipeline {
                 }
             }
 
+            // Features must be pushed BEFORE any app group
+            // association: the portal rejects assigning groups
+            // to an App ID whose Application Groups feature is
+            // not enabled yet with result code 1200 —
+            // "Application Group feature should be enabled
+            // before associating the Application Groups for
+            // bundle." (observed on device, 9.6.1, with a fresh
+            // App ID under a different account, where the
+            // feature had never been enabled). Up to 9.6.1 the
+            // update ran after the assignment, so it only ever
+            // worked when the feature was already on.
+            if featuresChanged {
+                RefreshDiagnostics.step("App ID機能の更新: \(bundleID)")
+                let updatedAppID = appID.copy() as! ALTAppID
+                var mergedFeatures = appID.features
+                for (feature, value) in features {
+                    mergedFeatures[feature] = value
+                }
+                updatedAppID.features = mergedFeatures
+                _ = try await AltAPI.updateAppID(updatedAppID, team: team, session: session)
+            }
+
             // App groups the bundle asks for.
             //
             // The identifiers in the bundle's entitlements are
@@ -391,19 +413,28 @@ final class SigningPipeline {
                 }
                 if !assign.isEmpty {
                     RefreshDiagnostics.step("Appグループ割り当て: \(bundleID)")
-                    try await AltAPI.assignAppID(appID, toGroups: assign, team: team, session: session)
+                    do {
+                        try await AltAPI.assignAppID(appID, toGroups: assign, team: team, session: session)
+                    } catch {
+                        // Belt and braces for the 1200 ordering
+                        // error: the feature update above is
+                        // skipped when the local copy of the App
+                        // ID already looks enabled, but the
+                        // portal's state can lag or differ.
+                        // Force the Application Groups feature
+                        // on and retry the assignment once.
+                        guard Self.isAppGroupFeatureNotEnabledError(error) else {
+                            throw error
+                        }
+                        RefreshDiagnostics.step("Appグループ機能を有効化して再割り当て: \(bundleID)")
+                        let updatedAppID = appID.copy() as! ALTAppID
+                        var mergedFeatures = appID.features
+                        mergedFeatures[ALTFeature.appGroups] = NSNumber(value: true)
+                        updatedAppID.features = mergedFeatures
+                        _ = try await AltAPI.updateAppID(updatedAppID, team: team, session: session)
+                        try await AltAPI.assignAppID(appID, toGroups: assign, team: team, session: session)
+                    }
                 }
-            }
-
-            if featuresChanged {
-                RefreshDiagnostics.step("App ID機能の更新: \(bundleID)")
-                let updatedAppID = appID.copy() as! ALTAppID
-                var mergedFeatures = appID.features
-                for (feature, value) in features {
-                    mergedFeatures[feature] = value
-                }
-                updatedAppID.features = mergedFeatures
-                _ = try await AltAPI.updateAppID(updatedAppID, team: team, session: session)
             }
 
             RefreshDiagnostics.step("プロファイル取得: \(bundleID)")
@@ -525,6 +556,15 @@ final class SigningPipeline {
     /// content like the other portal errors.
     static func isInvalidAppGroupError(_ error: Error) -> Bool {
         (error as NSError).localizedDescription.localizedCaseInsensitiveContains("app group is invalid")
+    }
+
+    /// Portal result code 1200 on assignAppGroupsToAppID:
+    /// "Application Group feature should be enabled before
+    /// associating the Application Groups for bundle." The
+    /// App ID's Application Groups feature must be enabled
+    /// (via updateAppID) before groups can be associated.
+    static func isAppGroupFeatureNotEnabledError(_ error: Error) -> Bool {
+        (error as NSError).localizedDescription.localizedCaseInsensitiveContains("should be enabled before associating")
     }
 
     static func profile(_ profileBundleID: String, matches appBundleID: String) -> Bool {
