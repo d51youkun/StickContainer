@@ -118,7 +118,7 @@ struct SettingsView: View {
                                 }
                             }
                         }
-                        .disabled(isCreatingCertificate || isCheckingNewCertificate || accountStore.developerCertificateMatchesInstallProfile == false)
+                        .disabled(isCreatingCertificate || isCheckingNewCertificate)
                         if let newCertificateMessage {
                             Text(newCertificateMessage)
                                 .stikGuidance()
@@ -508,7 +508,7 @@ struct SettingsView: View {
                     HStack {
                         Text("バージョン")
                         Spacer()
-                        Text("1.0.0（StickStore 9.6.0）")
+                        Text("1.0.0（StickStore 9.6.1）")
                             .foregroundStyle(.secondary)
                     }
                     Text("StickStoreは、StickContainerに内蔵されたストアアプリです。署名・インストール・リフレッシュを担当します。署名まわりはAltStoreのAltSign、デバイス接続はStikDebugのideviceライブラリを使っています。")
@@ -565,10 +565,12 @@ struct SettingsView: View {
     }
 
     private func confirmCreateNewCertificate() {
-        guard accountStore.developerCertificateMatchesInstallProfile != false else {
-            newCertificateMessage = "本体のプロファイル証明書とStickStoreの証明書が一致していないため、証明書を再作成できません。「マイアプリ」で本体をリフレッシュしてください。"
-            return
-        }
+        // 9.6.1: the certificate-mismatch guard is gone. A
+        // mismatch is displayed above, but it no longer
+        // blocks re-creating the certificate — recreating is
+        // itself one of the ways out of a mismatch. The
+        // install certificate's revocation protection below
+        // (includesInstallCertificate) is unchanged.
         isCheckingNewCertificate = true
         newCertificateMessage = nil
         Task {

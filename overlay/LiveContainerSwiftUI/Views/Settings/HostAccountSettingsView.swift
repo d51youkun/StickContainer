@@ -201,7 +201,7 @@ struct HostAccountSettingsView: View {
                         }
                     }
                 }
-                .disabled(isWorking || jitLessCertificateMatchesInstallProfile == false)
+                .disabled(isWorking)
                 Button("サインアウト", role: .destructive) {
                     accountStore.signOut()
                 }
@@ -795,10 +795,12 @@ struct HostAccountSettingsView: View {
     /// away; otherwise show the confirmation dialog and only
     /// revoke after the user accepts the impact.
     private func confirmCreateNewCertificate() {
-        guard jitLessCertificateMatchesInstallProfile != false else {
-            errorMessage = "本体のプロファイル証明書とJITなしモード用証明書が一致していないため、証明書を再作成できません。「復旧」から現在の証明書で本体を入れ直してください。"
-            return
-        }
+        // 9.6.1: the certificate-mismatch guard is gone. A
+        // mismatch is displayed above, but it no longer
+        // blocks re-creating the certificate — recreating is
+        // itself one of the ways out of a mismatch. The
+        // install certificate's revocation protection below
+        // (includesInstallCertificate) is unchanged.
         isWorking = true
         message = nil
         errorMessage = nil
