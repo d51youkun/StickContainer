@@ -52,17 +52,25 @@
       "bundleIdentifier": "com.kdt.livecontainer",
       "category": "utilities",
       "developerName": "StickContainerチーム",
-      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.8/StickContainer.ipa",
+      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.9/StickContainer.ipa",
       "iconURL": "https://github.com/d51youkun/StickContainer/releases/download/nightly/AppIcon1024.png",
       "localizedDescription": "iOSアプリを実際にインストールせずに実行できます！\n\niPad最適化UI・完全日本語・高速起動対応。署名・インストール・リフレッシュとJIT有効化を1つに統合した内蔵アプリ「StickContainer」を同梱しています。",
       "name": "StickContainer",
-      "size": 28180498,
+      "size": 28179152,
       "subtitle": "iOSアプリを実際にインストールせずに実行できます！",
       "tintColor": "#0D61D9",
-      "version": "9.5.8",
-      "versionDate": "2026-12-05T23:34:44Z",
-      "versionDescription": "- 署名器（ldid）自体の出力は、公開IPAの実物で全Mach-Oのハッシュ・封印・エンタイトルメントが一致することを確認済みで、構造的には正しいものでした。\n- 残る有力候補は、署名時のエンタイトルメント対応付けがパスの末尾スラッシュの有無でずれる経路です。アプリ拡張（appex）がプロファイルのエンタイトルメントではなく、CI時代の仮チームIDのまま署名されると、インストールは通っても起動時に弾かれて黒画面になります。\n- 対応付けのキーを両側で標準化し、アプリ拡張にも確実にプロファイルのエンタイトルメントが届くようにしました。\n- 署名直後に、本体アプリと全アプリ拡張の署名済みエンタイトルメントを読み戻し、application-identifier とチームIDがプロファイルと一致するか確認します。\n- 一致しない場合はインストールせず、どの項目がどう食い違ったかを表示して中止します。壊れたパッケージが黙って入ることはなくなります。",
+      "version": "9.5.9",
+      "versionDate": "2026-12-06T00:17:22Z",
+      "versionDescription": "- クラッシュログ全件（9.5.3〜9.5.7）を確認したところ、落ちる場所は2か所に集約されていました。StickStoreのマイアプリ読み込み時の「インストール済みアプリ一覧の取得」と、署名処理中の「UDID取得」です。どちらもデバイスから返ったデータ（plist）の読み取り処理でした。\n- さらに突き止めると、アプリの中に性質の違う2つのplist処理ライブラリが同居していて、関数名が衝突していたことが分かりました。デバイス接続用ライブラリ（Rust製）が作ったデータを、署名用ライブラリ（C言語製）の関数が別物として読みに行くため、存在しないメモリを読んで落ちていました。参考にしたStikDebugは片方しか使っていないため、この問題が起きていませんでした。\n- 署名用ライブラリ側の関数名をすべて専用の名前に付け替え、衝突しないようにしました。デバイスから返ったデータは、対応する正しいライブラリでだけ処理されます。\n- アプリ一覧・UDIDの読み取りを、データを丸ごと変換する方式から、必要な項目だけを1つずつ確認しながら読む方式に変えました。空データや想定外のデータが返っても、落ちずにエラーとして表示されます。\n- アプリ一覧の解放処理も、ライブラリ指定の正しい方法に合わせました。\n- 9.5.8の署名後検証（エンタイトルメントの一致確認）はそのまま維持しています。",
       "versions": [
+        {
+          "buildVersion": "9.5.9",
+          "date": "2026-12-06T00:17:22Z",
+          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.9/StickContainer.ipa",
+          "localizedDescription": "StickContainer 9.5.9\n- クラッシュログ全件（9.5.3〜9.5.7）を確認したところ、落ちる場所は2か所に集約されていました。StickStoreのマイアプリ読み込み時の「インストール済みアプリ一覧の取得」と、署名処理中の「UDID取得」です。どちらもデバイスから返ったデータ（plist）の読み取り処理でした。\n- さらに突き止めると、アプリの中に性質の違う2つのplist処理ライブラリが同居していて、関数名が衝突していたことが分かりました。デバイス接続用ライブラリ（Rust製）が作ったデータを、署名用ライブラリ（C言語製）の関数が別物として読みに行くため、存在しないメモリを読んで落ちていました。参考にしたStikDebugは片方しか使っていないため、この問題が起きていませんでした。\n- 署名用ライブラリ側の関数名をすべて専用の名前に付け替え、衝突しないようにしました。デバイスから返ったデータは、対応する正しいライブラリでだけ処理されます。\n- アプリ一覧・UDIDの読み取りを、データを丸ごと変換する方式から、必要な項目だけを1つずつ確認しながら読む方式に変えました。空データや想定外のデータが返っても、落ちずにエラーとして表示されます。\n- アプリ一覧の解放処理も、ライブラリ指定の正しい方法に合わせました。\n- 9.5.8の署名後検証（エンタイトルメントの一致確認）はそのまま維持しています。",
+          "size": 28179152,
+          "version": "9.5.9"
+        },
         {
           "buildVersion": "9.5.8",
           "date": "2026-12-05T23:34:44Z",
@@ -134,14 +142,6 @@
           "localizedDescription": "StickContainer 9.5.0\n- デバイス接続（idevice FFI）の操作を直列化し、同時使用と\n- 起動時の受信トレイ処理・ソース更新・証明書ensureの\n- アプリ一覧・リフレッシュ記録・保存アカウント・ソースの\n- 起動ステップの診断ログをアカウント読み込み開始時点から\n- 署名時のエンタイトルメント挿入に範囲チェックを追加",
           "size": 27691898,
           "version": "9.5.0"
-        },
-        {
-          "buildVersion": "9.4.9",
-          "date": "2026-12-05T11:39:42Z",
-          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.4.9/StickContainer.ipa",
-          "localizedDescription": "StickContainer 9.4.9\n- デバイス接続（idevice FFI）の操作を直列化し、同時使用と\n- 起動時の受信トレイ処理の二重実行を防止（single-flight）\n- アプリ一覧・リフレッシュ記録の重複IDで落ちないよう防御\n- 起動ステップの診断ログを追加（次回起動時に、落ちた\n- 署名時のエンタイトルメント挿入に範囲チェックを追加",
-          "size": 27678390,
-          "version": "9.4.9"
         }
       ]
     }
@@ -151,6 +151,15 @@
   "identifier": "com.d51youkun.altcontainerplus.esign",
   "name": "StickContainer",
   "news": [
+    {
+      "appID": "com.kdt.livecontainer",
+      "caption": "クラッシュログ全件（9.5.3〜9.5.7）を確認したところ、落ちる場所は2か所に集約されていました。StickStoreのマイアプリ読み込み時の「インストール済みアプリ一覧の取得」と、署名処理中の「UDID取得」です。どちらもデバイスから返ったデータ（plist）の読み取り処理でした。",
+      "date": "2026-12-06T00:17:22Z",
+      "identifier": "stickcontainer-9.5.9",
+      "notify": true,
+      "tintColor": "#0D61D9",
+      "title": "StickContainer 9.5.9"
+    },
     {
       "appID": "com.kdt.livecontainer",
       "caption": "署名器（ldid）自体の出力は、公開IPAの実物で全Mach-Oのハッシュ・封印・エンタイトルメントが一致することを確認済みで、構造的には正しいものでした。",
@@ -231,15 +240,6 @@
       "notify": true,
       "tintColor": "#0D61D9",
       "title": "StickContainer 9.5.0"
-    },
-    {
-      "appID": "com.kdt.livecontainer",
-      "caption": "デバイス接続（idevice FFI）の操作を直列化し、同時使用と",
-      "date": "2026-12-05T11:39:42Z",
-      "identifier": "stickcontainer-9.4.9",
-      "notify": true,
-      "tintColor": "#0D61D9",
-      "title": "StickContainer 9.4.9"
     }
   ],
   "subtitle": "AltContainerPlus公式E-Signソース",
