@@ -44,6 +44,15 @@ targets:
         INFOPLIST_FILE: Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_OBJC_BRIDGING_HEADER: Sources/StoreApp-Bridging-Header.h
+        # 9.5.9: rename ldid's vendored C libplist symbols out
+        # of the way of the idevice Rust FFI's plist API (the
+        # two libraries export the same plist_* names but use
+        # incompatible node types; DeviceLink's calls bound to
+        # the C implementation and crashed on Rust nodes).
+        # Applies to C/ObjC/C++ only — in this target that is
+        # exactly the libplist sources and LdidSigner.mm.
+        # See Sources/LdidPlistSymbolPrefix.h.
+        GCC_PREFIX_HEADER: "$(SRCROOT)/Sources/LdidPlistSymbolPrefix.h"
         HEADER_SEARCH_PATHS: "$(SRCROOT)/Vendor/idevice $(SRCROOT)/Vendor/ldid $(SRCROOT)/Vendor/ldid/libplist/include $(SRCROOT)/Vendor/ldid/libplist/src $(SRCROOT)/Vendor/ldid/libplist/libcnary/include $(SRCROOT)/Vendor/AltOpenSSLHeaders"
         FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/Vendor/AltSignBuild"
         TARGETED_DEVICE_FAMILY: "1,2"

@@ -195,6 +195,52 @@ final class DeviceLink {
         throw DeviceError.ffi(code: code, message: detail == context ? context : "\(context): \(detail)")
     }
 
+    // MARK: plist accessors (9.5.9)
+    //
+    // Every plist_* call on an idevice-returned node goes
+    // through these helpers. Two layers of defense:
+    //  - Until 9.5.8 the calls did not even reach the Rust
+    //    plist FFI they were written against: ldid's vendored
+    //    C libplist is compiled into this target and stole
+    //    every plist_* symbol, so Rust PlistWrapper pointers
+    //    were read as C cnary nodes (crash logs 9.5.3-9.5.7:
+    //    EXC_BAD_ACCESS at NULL+offset inside serialize_plist
+    //    / plist_get_string_val). project.yml now prefixes
+    //    the C library's symbols away (LdidPlistSymbolPrefix.h),
+    //    so the calls below bind to the Rust implementation
+    //    that matches the nodes.
+    //  - The Rust getters themselves dereference the wrapper
+    //    without a NULL check ("Don't pass a bad plist"), so
+    //    NULL and node type are verified in Swift before any
+    //    value is read, and full-tree serialization
+    //    (plist_to_bin) is no longer used on device-returned
+    //    nodes at all — only the direct children of a dict
+    //    are walked, via plist_dict_get_item.
+
+    /// String value of a node that really is PLIST_STRING;
+    /// nil for NULL / any other type. The buffer handed out
+    /// by plist_get_string_val is a Rust CString, released
+    /// with idevice_string_free (not plist_mem_free, which
+    /// belonged to the C library's allocator).
+    private static func plistStringValue(of node: plist_t?) -> String? {
+        guard let node, plist_get_node_type(node) == PLIST_STRING else { return nil }
+        var raw: UnsafeMutablePointer<CChar>?
+        plist_get_string_val(node, &raw)
+        guard let raw else { return nil }
+        defer { idevice_string_free(raw) }
+        return String(validatingUTF8: raw)
+    }
+
+    /// String entry of a plist dict; nil when the node is
+    /// not a dict, the key is absent, or the value is not a
+    /// string. plist_dict_get_item returns a child wrapper
+    /// owned by the parent node — it is never freed here.
+    private static func plistDictString(_ dict: plist_t?, key: String) -> String? {
+        guard let dict, plist_get_node_type(dict) == PLIST_DICT else { return nil }
+        let item: plist_t? = key.withCString { plist_dict_get_item(dict, $0) }
+        return plistStringValue(of: item)
+    }
+
     /// Initializes the idevice Rust logger once per process
     /// (9.5.5). StikDebug always does this in
     /// JITEnableContext.init; we never did. On device the
@@ -454,13 +500,15 @@ final class DeviceLink {
     /// and the signing pipeline now takes the UDID
     /// from the embedded profile's ProvisionedDevices
     /// (see SigningPipeline) and only falls back here
-    /// when the profile carries none. The plist value
-    /// is decoded through plist_to_bin +
-    /// PropertyListSerialization (the same path
-    /// installedApps uses) instead of
-    /// plist_get_string_val/plist_mem_free, and each
-    /// sub-step is breadcrumbed separately so a
-    /// remaining failure names the exact call.
+    /// when the profile carries none. The value is read
+    /// through the type-checked accessors above (9.5.9):
+    /// the 9.5.5 crash was plist_get_string_val on this
+    /// value — bound, like every plist_* call then, to
+    /// ldid's C libplist instead of the Rust FFI — and the
+    /// 9.5.6 plist_to_bin round-trip kept the same
+    /// wrong-library traversal (serialize_plist). Each
+    /// sub-step is breadcrumbed separately so a remaining
+    /// failure names the exact call.
     func deviceUDID() throws -> String {
         try withHandles { adapter, handshake in
             RefreshDiagnostics.step("lockdownd接続（UDID）")
@@ -478,16 +526,15 @@ final class DeviceLink {
             guard let value else { throw DeviceError.invalidResponse("UDID") }
             defer { plist_free(value) }
             RefreshDiagnostics.step("UDID取得（plist解析）")
-            var binary: UnsafeMutablePointer<CChar>?
-            var binaryLength: UInt32 = 0
-            guard plist_to_bin(value, &binary, &binaryLength) == PLIST_ERR_SUCCESS,
-                  let binary, binaryLength > 0 else {
-                throw DeviceError.invalidResponse("UDID")
-            }
-            let data = Data(bytes: binary, count: Int(binaryLength))
-            plist_mem_free(binary)
-            guard let udid = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? String,
-                  !udid.isEmpty else {
+            // Normally the value is the string node itself;
+            // some lockdownd versions answer with a dict
+            // holding the value under the same key. Both
+            // shapes go through the NULL/type-checked
+            // accessors; anything else is an error, never
+            // a dereference.
+            let udid = Self.plistStringValue(of: value)
+                ?? Self.plistDictString(value, key: "UniqueDeviceID")
+            guard let udid, !udid.isEmpty else {
                 throw DeviceError.invalidResponse("UDID")
             }
             RefreshDiagnostics.step("UDID取得完了")
@@ -536,30 +583,46 @@ final class DeviceLink {
             guard let rawApps, count > 0 else { return [] }
             let apps = rawApps.assumingMemoryBound(to: plist_t?.self)
             defer {
-                for index in 0..<count {
-                    plist_free(apps[index])
-                }
+                // Released exactly the way the library
+                // prescribes (9.5.9): idevice_plist_array_free
+                // frees every element wrapper, idevice_data_free
+                // frees the pointer buffer. The old code called
+                // plist_free per element — which, until the
+                // 9.5.9 symbol prefixing, was ldid's C libplist
+                // free applied to Rust wrappers.
+                idevice_plist_array_free(
+                    rawApps.assumingMemoryBound(to: plist_t.self),
+                    UInt(count)
+                )
                 idevice_data_free(
                     rawApps.assumingMemoryBound(to: UInt8.self),
                     UInt(count * MemoryLayout<plist_t?>.stride)
                 )
             }
 
+            // Accessor-based extraction (9.5.9). The old code
+            // serialized every app dict with plist_to_bin —
+            // the single most common crash in the 9.5.3-9.5.7
+            // logs (serialize_plist -> node_first_child on a
+            // Rust node read as a C cnary tree). Now each
+            // element is validated (non-NULL, PLIST_DICT,
+            // sane entry count) and only the handful of
+            // string fields we need are read, each through
+            // the NULL/type-checked helpers. A malformed
+            // element is skipped, never walked.
             var results: [InstalledAppInfo] = []
             for index in 0..<count {
-                guard let app = apps[index] else { continue }
-                var binary: UnsafeMutablePointer<CChar>?
-                var binaryLength: UInt32 = 0
-                guard plist_to_bin(app, &binary, &binaryLength) == PLIST_ERR_SUCCESS,
-                      let binary, binaryLength > 0 else { continue }
-                let data = Data(bytes: binary, count: Int(binaryLength))
-                plist_mem_free(binary)
-                guard let dict = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
-                      let bundleID = dict["CFBundleIdentifier"] as? String else { continue }
-                let name = (dict["CFBundleDisplayName"] as? String) ?? (dict["CFBundleName"] as? String) ?? bundleID
-                let version = (dict["CFBundleShortVersionString"] as? String) ?? ""
-                let signer = dict["SignerIdentity"] as? String
-                let applicationType = dict["ApplicationType"] as? String
+                guard let app = apps[index],
+                      plist_get_node_type(app) == PLIST_DICT,
+                      plist_dict_get_size(app) <= 4096,
+                      let bundleID = Self.plistDictString(app, key: "CFBundleIdentifier"),
+                      !bundleID.isEmpty else { continue }
+                let name = Self.plistDictString(app, key: "CFBundleDisplayName")
+                    ?? Self.plistDictString(app, key: "CFBundleName")
+                    ?? bundleID
+                let version = Self.plistDictString(app, key: "CFBundleShortVersionString") ?? ""
+                let signer = Self.plistDictString(app, key: "SignerIdentity")
+                let applicationType = Self.plistDictString(app, key: "ApplicationType")
                 results.append(InstalledAppInfo(
                     bundleID: bundleID,
                     name: name,
