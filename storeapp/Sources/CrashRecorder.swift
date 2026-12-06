@@ -101,6 +101,7 @@ enum CrashRecorder {
         var hostComplete = "-"
         var storeStart = "-"
         var storeComplete = "-"
+        var loggerStatus = "未記録"
         var snapshot = "未記録"
         var crash = "未記録"
     }
@@ -178,6 +179,20 @@ enum CrashRecorder {
                     CrashRecorder.activeObserver = nil
                 }
             }
+            // Fallback (9.6.5): when bootstrap first runs
+            // AFTER the app already became active — e.g.
+            // first called from AccountStore.init when the
+            // user opens the Apple ID settings screen —
+            // didBecomeActive has already fired and the
+            // observer above never triggers. On 9.6.4 the
+            // host marker stayed at 開始 with 完了 unset
+            // even though the UI was up and usable. If the
+            // process is still alive on the main run loop
+            // a few seconds after bootstrap, the launch
+            // effectively completed; record it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                CrashRecorder.markLaunchCompleted()
+            }
         }
     }
 
@@ -237,6 +252,27 @@ enum CrashRecorder {
 
     static var currentStep: String {
         String(cString: stepBuffer)
+    }
+
+    // MARK: - idevice logger status
+
+    /// Records the idevice logger initialization
+    /// outcome (9.6.5), written by DeviceLink when it
+    /// initializes the Rust logger. That logger can only
+    /// be initialized once per process; if another image
+    /// (the StikDebug guest's JIT context) claimed it
+    /// first, our idevice_log.txt is never created, and
+    /// this line is what lets the diagnostics bundle
+    /// explain the missing log instead of a bare
+    /// "file missing".
+    static func noteLoggerStatus(_ text: String) {
+        update { state in
+            state.loggerStatus = text
+        }
+    }
+
+    static var currentLoggerStatus: String {
+        load().loggerStatus
     }
 
     // MARK: - Signing snapshot
@@ -460,6 +496,20 @@ enum CrashRecorder {
             if let data = try? Data(contentsOf: url), !data.isEmpty {
                 let slice = data.count > tail.maxBytes ? data.suffix(tail.maxBytes) : data
                 text += String(decoding: slice, as: UTF8.self)
+            } else if tail.name == "idevice_log.txt" {
+                // Distinguish "never created" from
+                // "created but empty" and attach the
+                // recorded initialization outcome (9.6.5):
+                // on 9.6.4 this section just said the file
+                // was missing, hiding that the Rust logger
+                // can only be initialized once per process
+                // and may have been claimed by another
+                // image with a different path.
+                if FileManager.default.fileExists(atPath: url.path) {
+                    text += "（ファイルはありますが空です）\n初期化状態: \(load().loggerStatus)"
+                } else {
+                    text += "（ファイルがありません）\n初期化状態: \(load().loggerStatus)"
+                }
             } else {
                 text += "（ファイルがありません）"
             }
@@ -550,6 +600,7 @@ enum CrashRecorder {
         }
         var snapshotLines: [String] = []
         var crashLines: [String] = []
+        var loggerLines: [String] = []
         for rawLine in body.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(rawLine)
             if line.hasPrefix("[") && line.hasSuffix("]") {
@@ -564,6 +615,8 @@ enum CrashRecorder {
                 if !line.isEmpty && !promotedRawCrash { state.lastEvent = line }
             case "起動：本体", "起動：StickStore":
                 launchLines.append(line)
+            case "ideviceログ初期化":
+                loggerLines.append(line)
             case "署名スナップショット":
                 snapshotLines.append(line)
             case "クラッシュ":
@@ -575,6 +628,8 @@ enum CrashRecorder {
             }
         }
         flushLaunch()
+        let loggerStatus = loggerLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !loggerStatus.isEmpty { state.loggerStatus = loggerStatus }
         let snapshot = snapshotLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         if !snapshot.isEmpty { state.snapshot = snapshot }
         let crash = crashLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -598,6 +653,9 @@ enum CrashRecorder {
         [起動：StickStore]
         開始: \(state.storeStart)
         完了: \(state.storeComplete)
+
+        [ideviceログ初期化]
+        \(state.loggerStatus)
 
         [署名スナップショット]
         \(state.snapshot)

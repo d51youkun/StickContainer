@@ -513,7 +513,19 @@ final class SigningPipeline {
         expiryFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         for profile in profiles {
             let expiry = expiryFormatter.string(from: profile.expirationDate)
-            lines.append("プロファイル: application-identifier=\(profile.bundleIdentifier) / チーム=\(profile.teamIdentifier) / 有効期限=\(expiry)")
+            // The profile's own application-groups values
+            // (9.6.5), printed next to its identifiers so
+            // the snapshot can be checked against the
+            // signed values below: a mismatch here is a
+            // launch-rejection / container-access suspect
+            // that the 9.6.4 summary could not settle
+            // because it never printed either side's
+            // group values.
+            let profileEntitlements: [String: Any] = Dictionary(
+                uniqueKeysWithValues: profile.entitlements.map { ($0.key.rawValue, $0.value) }
+            )
+            let profileGroups = (profileEntitlements["com.apple.security.application-groups"] as? [String]) ?? []
+            lines.append("プロファイル: application-identifier=\(profile.bundleIdentifier) / チーム=\(profile.teamIdentifier) / 有効期限=\(expiry) / application-groups=[\(profileGroups.joined(separator: ", "))]")
         }
         lines.append("署名済みエンタイトルメント:")
         var bundleURLs: [URL] = [prepared.appURL]
@@ -540,12 +552,19 @@ final class SigningPipeline {
                     parts.append("\(key)=\(String(describing: value))")
                 }
             }
-            for key in ["application-groups", "keychain-access-groups"] {
+            // The app-groups entitlement's real key is
+            // com.apple.security.application-groups
+            // (ALTEntitlementAppGroups). The 9.6.3 summary
+            // looked up "application-groups", never
+            // matched, and the values fell into "other
+            // keys" — so no snapshot ever showed the
+            // signed group values (9.6.5 fix).
+            for (label, key) in [("application-groups", "com.apple.security.application-groups"), ("keychain-access-groups", "keychain-access-groups")] {
                 if let value = entitlements[key] as? [String] {
-                    parts.append("\(key)=[\(value.joined(separator: ", "))]")
+                    parts.append("\(label)=[\(value.joined(separator: ", "))]")
                 }
             }
-            let highlighted = ["application-identifier", "com.apple.developer.team-identifier", "get-task-allow", "application-groups", "keychain-access-groups"]
+            let highlighted = ["application-identifier", "com.apple.developer.team-identifier", "get-task-allow", "com.apple.security.application-groups", "keychain-access-groups"]
             let otherKeys = entitlements.keys.filter { !highlighted.contains($0) }.sorted()
             if !otherKeys.isEmpty {
                 parts.append("その他キー: \(otherKeys.joined(separator: ", "))")
@@ -715,19 +734,115 @@ final class SigningPipeline {
             RefreshDiagnostics.step("自己再インストール開始（自動終了）")
             CrashRecorder.writeDiagnosticsBundle(reason: "自己再インストール直前")
             progress("転送が完了しました。インストールを開始します。このアプリは自動的に終了します。終了後、もう一度開いてください。", 0.5)
-            // A short beat so the message above is
-            // readable before the app closes.
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            // Every sub-stage from here to the install
+            // call is breadcrumbed synchronously (9.6.5):
+            // on 9.6.4 the flow sat at the message above
+            // and did not move until the user intervened,
+            // and nothing after the message was recorded
+            // anywhere the user could retrieve — so it
+            // stayed unknown whether the install call was
+            // ever reached. The beat is shortened to 1s
+            // and bracketed by steps.
+            RefreshDiagnostics.step("自動終了表示")
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            RefreshDiagnostics.step("最終インストールへ進行")
         }
 
         RefreshDiagnostics.step("デバイスへインストール")
         progress("デバイスへインストールしています…", 0.5)
-        try await Task.detached(priority: .userInitiated) {
-            try DeviceLink.shared.installStagedIPA(remotePath: remotePath) { fraction in
+        do {
+            try await Self.runFinalInstallWithWatchdog(remotePath: remotePath) { fraction in
                 progress("デバイスへインストールしています…", 0.5 + 0.5 * fraction)
             }
-        }.value
+        } catch {
+            // Persist the failure (or the watchdog
+            // timeout) in the breadcrumb log before the
+            // error surfaces on screen (9.6.5).
+            RefreshDiagnostics.step("最終インストール失敗：\(error.localizedDescription)")
+            throw error
+        }
+        RefreshDiagnostics.step("最終インストール完了")
         progress("完了", 1)
+    }
+
+    /// Runs the final install FFI under a watchdog
+    /// (9.6.5). `installation_proxy_install_with_callback`
+    /// is a blocking synchronous call: if installd never
+    /// answers, the 9.6.4 flow hung forever at the
+    /// "closes automatically" message with no error and
+    /// no record. The watchdog races the install against
+    /// a 180-second timeout; a timeout records itself in
+    /// the breadcrumb log and throws a Japanese error the
+    /// UI shows, instead of an indefinite stall. (The
+    /// blocked FFI thread itself cannot be cancelled —
+    /// it stays parked on the device lock, which is the
+    /// honest state: the record and the screen both say
+    /// the install never answered.)
+    private static func runFinalInstallWithWatchdog(
+        remotePath: String,
+        progress: @escaping (Double) -> Void
+    ) async throws {
+        let timeoutSeconds = 180
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let box = FinalInstallWatchdogBox(continuation: continuation)
+            Task.detached(priority: .userInitiated) {
+                do {
+                    try DeviceLink.shared.installStagedIPA(remotePath: remotePath) { fraction in
+                        progress(fraction)
+                    }
+                    box.finish(with: nil)
+                } catch {
+                    box.finish(with: error)
+                }
+            }
+            Task.detached {
+                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds) * 1_000_000_000)
+                if box.timeout() {
+                    RefreshDiagnostics.step("最終インストール応答タイムアウト（\(timeoutSeconds)秒）")
+                }
+            }
+        }
+    }
+}
+
+/// Race box for the final-install watchdog: whichever
+/// of install-completion / timeout arrives first resumes
+/// the continuation exactly once.
+private final class FinalInstallWatchdogBox {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    init(continuation: CheckedContinuation<Void, Error>) {
+        self.continuation = continuation
+    }
+
+    func finish(with error: Error?) {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        guard let pending else { return }
+        if let error {
+            pending.resume(throwing: error)
+        } else {
+            pending.resume()
+        }
+    }
+
+    /// Returns true when the timeout won the race (and
+    /// resumed the continuation with the timeout error).
+    func timeout() -> Bool {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        guard let pending else { return false }
+        pending.resume(throwing: NSError(
+            domain: "StickContainer",
+            code: -70,
+            userInfo: [NSLocalizedDescriptionKey: "インストールの応答が3分以内にありませんでした。デバイスとの接続が止まっている可能性があります。LocalDevVPNとペアリングを確認して、もう一度お試しください。"]
+        ))
+        return true
     }
 }
 

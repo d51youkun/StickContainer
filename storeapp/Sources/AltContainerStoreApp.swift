@@ -19,6 +19,16 @@ struct AltContainerStoreApp: App {
         // launch start (normally already done by the C
         // constructor at image load; idempotent).
         CrashRecorder.bootstrap()
+        // idevice logger (9.6.5): initialize it at the
+        // earliest Swift point, not at first tunnel
+        // creation. The Rust logger initializes only once
+        // per process; the StikDebug guest's JIT context
+        // claims it (with its own path) when JIT is
+        // enabled, and whichever side runs first wins —
+        // initializing here gives our idevice_log.txt the
+        // best chance, and either way the outcome is
+        // recorded for the diagnostics bundle.
+        DeviceLink.ensureLoggerInitialized()
     }
 
     @StateObject private var accountStore = AccountStore()

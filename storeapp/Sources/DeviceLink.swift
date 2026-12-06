@@ -253,6 +253,20 @@ final class DeviceLink {
     /// launch from either side. Info level, matching
     /// StikDebug (Debug would include pairing credentials
     /// and protocol payloads).
+    /// Outcome of the one logger initialization, kept
+    /// for the diagnostics bundle (9.6.5). The Rust
+    /// logger can only be initialized ONCE per process
+    /// (IdeviceLoggerError.AlreadyInitialized): in the
+    /// host process the StikDebug guest's JIT context
+    /// initializes it with its own log path, and if that
+    /// happens first, our idevice_log.txt is never
+    /// created — on 9.6.4 the diagnostics bundle could
+    /// only say "file missing" with no reason. The
+    /// result is therefore recorded into the crash
+    /// record (CrashRecorder.noteLoggerStatus) so the
+    /// bundle explains which case happened.
+    private static var loggerStatusText = "未初期化"
+
     private static let loggerOnce: Void = {
         let dir = SharedAccountStorage.storeHome
             .appendingPathComponent("Library", isDirectory: true)
@@ -264,14 +278,27 @@ final class DeviceLink {
            size.intValue > 1_048_576 {
             try? FileManager.default.removeItem(at: logURL)
         }
+        var resultDescription = "未実行"
         var path = Array(logURL.path.utf8CString)
         path.withUnsafeMutableBufferPointer { buffer in
-            _ = idevice_init_logger(Info, Info, buffer.baseAddress)
+            let result = idevice_init_logger(Info, Info, buffer.baseAddress)
+            resultDescription = String(describing: result)
         }
+        let exists = FileManager.default.fileExists(atPath: logURL.path)
+        let size = ((try? FileManager.default.attributesOfItem(atPath: logURL.path))?[.size] as? NSNumber)?.intValue ?? 0
+        loggerStatusText = "初期化結果: \(resultDescription) / ログファイル: \(exists ? "あり（\(size)バイト）" : "なし")"
+        CrashRecorder.noteLoggerStatus(loggerStatusText)
     }()
 
     static func ensureLoggerInitialized() {
         _ = loggerOnce
+    }
+
+    /// The recorded logger initialization outcome, for
+    /// diagnostics. Ensures initialization ran.
+    static var ideviceLoggerStatus: String {
+        _ = loggerOnce
+        return loggerStatusText
     }
 
     // MARK: Tunnel lifecycle
@@ -639,6 +666,9 @@ final class DeviceLink {
 
     private final class ProgressBox {
         var handler: ((Double) -> Void)?
+        /// Last 25%-bucket already written to the
+        /// breadcrumb log as an install heartbeat (9.6.5).
+        var lastReportedBucket = 0
     }
 
     /// Stages the package through AFC into /PublicStaging
@@ -713,6 +743,15 @@ final class DeviceLink {
             try Self.check(installation_proxy_connect_rsd(adapter, handshake, &client), "インストールプロキシへの接続に失敗しました")
             guard let client else { throw DeviceError.notConnected }
             defer { installation_proxy_client_free(client) }
+            // Every sub-stage of the final install is
+            // written to disk synchronously (9.6.5): on
+            // 9.6.4 the self-reinstall appeared to stall
+            // at the "app will close automatically"
+            // message and no record of the install stages
+            // survived, so it was impossible to tell
+            // whether the install FFI was ever reached,
+            // hung, or answered with an error.
+            RefreshDiagnostics.step("installation_proxy接続完了（インストール）")
 
             let box = ProgressBox()
             box.handler = progress
@@ -721,13 +760,25 @@ final class DeviceLink {
                 guard let context else { return }
                 let box = Unmanaged<ProgressBox>.fromOpaque(context).takeUnretainedValue()
                 box.handler?(Double(min(percent, 100)) / 100.0)
+                // Heartbeat (9.6.5): a step per 25%
+                // crossing, so a hang inside the install
+                // leaves the last percentage reached.
+                let bucket = Int(min(percent, 100)) / 25 * 25
+                if bucket > box.lastReportedBucket, bucket < 100 {
+                    box.lastReportedBucket = bucket
+                    RefreshDiagnostics.step("インストール進捗 \(bucket)%")
+                }
             }
             RefreshDiagnostics.step("インストール実行（FFI）")
             let ffiError = remotePath.withCString {
                 installation_proxy_install_with_callback(client, $0, nil, callback, context)
             }
             Unmanaged<ProgressBox>.fromOpaque(context).release()
+            // Record the return itself before the error
+            // check, so even an error answer is on disk.
+            RefreshDiagnostics.step(ffiError == nil ? "インストール応答（FFI復帰・成功）" : "インストール応答（FFI復帰・エラー）")
             try Self.check(ffiError, "インストールに失敗しました")
+            RefreshDiagnostics.step("インストール完了（installd応答）")
             progress(1.0)
         }
     }
