@@ -409,6 +409,77 @@ enum CrashRecorder {
         render(load())
     }
 
+    // MARK: - Diagnostics bundle (9.6.4)
+    //
+    // User report on 9.6.3: after the self-reinstall the
+    // new copy black-screened, and the diagnostics the
+    // user could retrieve afterwards did not include a
+    // usable log — the pieces lived in separate files
+    // that are only copied together by the share action,
+    // and nothing was (re)generated at the moment that
+    // mattered. The bundle fixes that: ONE text file,
+    // regenerated at the moments that matter (right
+    // before a self-reinstall's final install, and when
+    // the user shares diagnostics), combining the crash
+    // record above with the tails of the other logs.
+    // It is written to the store Library AND to the
+    // Documents root, so it sits in the app folder where
+    // the user can find it (Files app / share sheet)
+    // even if the reinstalled copy never launches.
+
+    static let diagnosticsFileName = "DiagnosticsLog.txt"
+
+    static var diagnosticsFileURL: URL {
+        SharedAccountStorage.storeHome
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent(diagnosticsFileName)
+    }
+
+    @discardableResult
+    static func writeDiagnosticsBundle(reason: String) -> URL? {
+        let library = SharedAccountStorage.storeHome
+            .appendingPathComponent("Library", isDirectory: true)
+        var text = """
+        StickContainer 診断ログ（最新1件）
+        作成: \(format(Date()))
+        バージョン: \(appVersion)
+        きっかけ: \(reason)
+
+        ===== クラッシュ記録（署名スナップショット・起動マーカーを含む） =====
+        \(recordText)
+        """
+        let tails: [(title: String, name: String, maxBytes: Int)] = [
+            ("復旧／リフレッシュ記録（実行中）", "RefreshDiagnostics.log", 32768),
+            ("復旧／リフレッシュ記録（前回）", "RefreshDiagnostics-last.log", 32768),
+            ("StickStore起動記録", "LaunchDiagnostics.log", 16384),
+            ("ideviceログ（末尾）", "idevice_log.txt", 65536),
+        ]
+        for tail in tails {
+            text += "\n\n===== \(tail.title) =====\n"
+            let url = library.appendingPathComponent(tail.name)
+            if let data = try? Data(contentsOf: url), !data.isEmpty {
+                let slice = data.count > tail.maxBytes ? data.suffix(tail.maxBytes) : data
+                text += String(decoding: slice, as: UTF8.self)
+            } else {
+                text += "（ファイルがありません）"
+            }
+        }
+        text += "\n"
+        try? FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        do {
+            try text.write(to: diagnosticsFileURL, atomically: true, encoding: .utf8)
+        } catch {
+            return nil
+        }
+        // A second copy at the Documents root, where the
+        // user looks for "the log in the app folder".
+        if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let visible = documents.appendingPathComponent("StickContainer診断ログ.txt")
+            try? text.write(to: visible, atomically: true, encoding: .utf8)
+        }
+        return diagnosticsFileURL
+    }
+
     // MARK: - Load / save
 
     private static func update(_ mutate: (inout State) -> Void) {

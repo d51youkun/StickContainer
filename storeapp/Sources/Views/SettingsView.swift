@@ -508,7 +508,7 @@ struct SettingsView: View {
                     HStack {
                         Text("バージョン")
                         Spacer()
-                        Text("1.0.0（StickStore 9.6.3）")
+                        Text("1.0.0（StickStore 9.6.4）")
                             .foregroundStyle(.secondary)
                     }
                     HStack {

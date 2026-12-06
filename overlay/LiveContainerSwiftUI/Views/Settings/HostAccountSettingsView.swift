@@ -376,7 +376,7 @@ struct HostAccountSettingsView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("最新版のStickContainerをダウンロードし、現在の証明書で署名して本体に上書きインストールします。証明書の失効・再作成はしません。アプリのデータは引き継がれます。\n\nLocalDevVPNをオンにしてください。転送が完了すると確認が表示され、インストールを開始するとこのアプリは自動的に終了します。終了後、もう一度開いてください。")
+                Text("最新版のStickContainerをダウンロードし、現在の証明書で署名して本体に上書きインストールします。証明書の失効・再作成はしません。アプリのデータは引き継がれます。\n\nLocalDevVPNをオンにしてください。転送が完了すると確認なしでインストールが始まり、このアプリは自動的に終了します（AltStore／SideStoreと同じ方式）。終了後、もう一度開いてください。")
             }
             .alert("移行して復旧しますか？", isPresented: $showMigrationRecoveryConfirm) {
                 Button("失効して作り直し、本体を入れ直す", role: .destructive) {
@@ -384,17 +384,7 @@ struct HostAccountSettingsView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("現在の証明書が使える場合は、そのまま本体を入れ直します。登録済みなのがインストール証明書だけの場合は、接続と最新版のダウンロードを確認してから、その証明書を失効して新しい証明書を作成し、本体を新しい証明書で入れ直します。\n\n失効した証明書で署名した他のアプリは起動できなくなります。アプリのデータは引き継がれます。LocalDevVPNをオンにしてください。転送が完了すると確認が表示され、インストールを開始するとこのアプリは自動的に終了します。終了後、もう一度開いてください。")
-            }
-            .alert("アプリを終了してインストールしますか？", isPresented: $recovery.selfReinstallConfirmationRequested) {
-                Button("インストールして終了") {
-                    HostRecoveryRunner.resolveSelfReinstallConfirmation(true)
-                }
-                Button("キャンセル", role: .cancel) {
-                    HostRecoveryRunner.resolveSelfReinstallConfirmation(false)
-                }
-            } message: {
-                Text("転送が完了しました。インストールを開始すると、StickContainerは自動的に終了します。終了後、もう一度開いてください。")
+                Text("現在の証明書が使える場合は、そのまま本体を入れ直します。登録済みなのがインストール証明書だけの場合は、接続と最新版のダウンロードを確認してから、その証明書を失効して新しい証明書を作成し、本体を新しい証明書で入れ直します。\n\n失効した証明書で署名した他のアプリは起動できなくなります。アプリのデータは引き継がれます。LocalDevVPNをオンにしてください。転送が完了すると確認なしでインストールが始まり、このアプリは自動的に終了します（AltStore／SideStoreと同じ方式）。終了後、もう一度開いてください。")
             }
     }
 
@@ -440,6 +430,13 @@ struct HostAccountSettingsView: View {
     /// needed to tell exactly which call a recovery
     /// died in when the step name alone is not enough.
     private func shareDiagnostics() {
+        // Regenerate the combined diagnostics bundle on
+        // the spot (9.6.4) so the share always carries a
+        // fresh, complete log — the crash record, the
+        // signing snapshot and the tails of the other
+        // logs in one file — instead of depending on
+        // whichever pieces happen to be on disk.
+        CrashRecorder.writeDiagnosticsBundle(reason: "診断ログ共有")
         let library = SharedAccountStorage.storeHome
             .appendingPathComponent("Library", isDirectory: true)
         let dir = FileManager.default.temporaryDirectory
@@ -447,7 +444,7 @@ struct HostAccountSettingsView: View {
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var urls: [URL] = []
-        for name in ["idevice_log.txt", "RefreshDiagnostics.log", "RefreshDiagnostics-last.log", "LaunchDiagnostics.log", "CrashRecord.txt"] {
+        for name in ["DiagnosticsLog.txt", "idevice_log.txt", "RefreshDiagnostics.log", "RefreshDiagnostics-last.log", "LaunchDiagnostics.log", "CrashRecord.txt"] {
             let source = library.appendingPathComponent(name)
             guard FileManager.default.fileExists(atPath: source.path) else { continue }
             let dest = dir.appendingPathComponent(name)
@@ -933,10 +930,6 @@ final class HostRecoveryState: ObservableObject {
     @Published var fraction: Double = -1
     @Published var message: String?
     @Published var errorMessage: String?
-    /// True while the self-reinstall confirmation prompt
-    /// is showing (9.5.7): transfer completed, final
-    /// install not started yet.
-    @Published var selfReinstallConfirmationRequested = false
     /// Which entry point the running recovery used; read by
     /// the C completion callback (which cannot capture).
     var activeAllowMigration = false
@@ -962,7 +955,6 @@ enum HostRecoveryRunner {
     private typealias CompletionCallback = @convention(c) (UnsafePointer<CChar>?) -> Void
     private typealias ReinstallFunction = @convention(c) (ProgressCallback?, ConfirmationCallback?, CompletionCallback?) -> Void
     private typealias CancelFunction = @convention(c) () -> Void
-    private typealias ResolveConfirmationFunction = @convention(c) (Int32) -> Void
 
     private static var handle: UnsafeMutableRawPointer?
 
@@ -972,7 +964,6 @@ enum HostRecoveryRunner {
         state.activeAllowMigration = allowMigration
         state.message = nil
         state.errorMessage = nil
-        state.selfReinstallConfirmationRequested = false
         state.statusText = "準備しています…"
         state.fraction = -1
 
@@ -1016,18 +1007,13 @@ enum HostRecoveryRunner {
                     state.fraction = fraction
                 }
             },
-            {
-                DispatchQueue.main.async {
-                    HostRecoveryState.shared.selfReinstallConfirmationRequested = true
-                }
-            },
+            nil,
             { error in
                 let copied = error.map { String(cString: $0) }
                 if let error { free(UnsafeMutableRawPointer(mutating: error)) }
                 DispatchQueue.main.async {
                     let state = HostRecoveryState.shared
                     state.isWorking = false
-                    state.selfReinstallConfirmationRequested = false
                     state.statusText = nil
                     state.fraction = -1
                     if let copied {
@@ -1064,15 +1050,6 @@ enum HostRecoveryRunner {
         cancel()
     }
 
-    static func resolveSelfReinstallConfirmation(_ approved: Bool) {
-        HostRecoveryState.shared.selfReinstallConfirmationRequested = false
-        guard let handle,
-              let symbol = dlsym(handle, "StickStoreResolveSelfReinstallConfirmation") else {
-            return
-        }
-        let resolve = unsafeBitCast(symbol, to: ResolveConfirmationFunction.self)
-        resolve(approved ? 1 : 0)
-    }
 }
 
 /// Minimal UIActivityViewController wrapper (ShareLink is

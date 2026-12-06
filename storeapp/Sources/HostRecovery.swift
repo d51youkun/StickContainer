@@ -53,11 +53,13 @@ public typealias HostRecoveryProgressCallback = @convention(c) (UnsafePointer<CC
 /// Called once, on the main thread.
 public typealias HostRecoveryCompletionCallback = @convention(c) (UnsafePointer<CChar>?) -> Void
 
-/// Self-reinstall confirmation callback (9.5.7): called
-/// on the main thread after the package transfer has
-/// completed, before the final install that terminates
-/// the app. The host shows the prompt and answers via
-/// StickStoreResolveSelfReinstallConfirmation.
+/// Self-reinstall confirmation callback (9.5.7,
+/// retired 9.6.4): the final install used to wait for
+/// the host's prompt after the transfer. Like AltStore
+/// / SideStore it now starts automatically and the app
+/// closes on its own, so this callback is never invoked
+/// anymore; the type stays because the C entry points
+/// below keep their signatures.
 public typealias HostRecoveryConfirmationCallback = @convention(c) () -> Void
 
 @MainActor
@@ -97,16 +99,12 @@ enum HostRecovery {
                 }
             }
             .store(in: &cancellables)
-        // Self-reinstall confirmation (9.5.7): the host UI
-        // owns the prompt; forward the request and let it
-        // answer through the resolve entry point below.
-        coordinator.$selfReinstallConfirmationRequested
-            .sink { requested in
-                if requested {
-                    confirmation?()
-                }
-            }
-            .store(in: &cancellables)
+        // No self-reinstall confirmation forwarding
+        // (9.6.4): the install proceeds automatically
+        // after the transfer, so `confirmation` is
+        // accepted for signature compatibility and
+        // never called.
+        _ = confirmation
 
         Task { @MainActor in
             defer {
@@ -129,7 +127,10 @@ enum HostRecovery {
     }
 
     static func resolveSelfReinstallConfirmation(_ approved: Bool) {
-        activeCoordinator?.resolveSelfReinstallConfirmation(approved)
+        // Retired (9.6.4): nothing waits for a
+        // confirmation anymore. Kept so the C entry
+        // point below stays exported for the host.
+        _ = approved
     }
 
     private static func run(
@@ -294,9 +295,11 @@ public func stickStoreMigrateHostToOwnCertificate(
     }
 }
 
-/// Answers the self-reinstall confirmation prompt
-/// (9.5.7): nonzero approves the final install (which
-/// terminates the app), zero cancels before it starts.
+/// Former self-reinstall confirmation answer (9.5.7).
+/// Since 9.6.4 the install starts automatically after
+/// the transfer (AltStore / SideStore style), so this
+/// is a no-op; the symbol stays exported because the
+/// host resolves it by name.
 @_cdecl("StickStoreResolveSelfReinstallConfirmation")
 public func stickStoreResolveSelfReinstallConfirmation(_ approved: Int32) {
     Task { @MainActor in

@@ -21,14 +21,13 @@ final class InstallCoordinator: ObservableObject {
     @Published var progress: Double = 0
     @Published var errorMessage: String?
     @Published var completionMessage: String?
-    /// True while the self-reinstall confirmation is
-    /// waiting for the user (9.5.7): the package transfer
-    /// has completed and the final install — which
-    /// terminates this app while its bundle is replaced —
-    /// has not started yet. The store overlay and the
-    /// host recovery UI both key their prompt off this.
-    @Published var selfReinstallConfirmationRequested = false
-    private var selfReinstallContinuation: CheckedContinuation<Bool, Never>?
+    /// (9.6.4) The 9.5.7 self-reinstall confirmation —
+    /// a published flag the store overlay and the host
+    /// recovery UI keyed a prompt off — is gone: like
+    /// AltStore / SideStore, the final install now
+    /// starts automatically after the transfer and the
+    /// app closes on its own. Nothing waits for the
+    /// user between transfer and install.
 
     /// Set by the cancel button on the progress overlay. Waits
     /// and multi-step loops check it at their checkpoints and
@@ -48,33 +47,11 @@ final class InstallCoordinator: ObservableObject {
     func cancelCurrentOperation() {
         cancelRequested = true
         statusText = "キャンセルしています…"
-        resolveSelfReinstallConfirmation(false)
     }
 
-    /// Asks the user to approve the final install step of
-    /// a self-reinstall (9.5.7). Called by the pipeline
-    /// after the package transfer has completed; the
-    /// install itself closes this app, so it must not
-    /// start unannounced. Resolved by the prompt's
-    /// buttons (or by cancellation).
-    func confirmSelfReinstall() async -> Bool {
-        statusText = "転送が完了しました。インストールを開始すると、このアプリは自動的に終了します。終了後、もう一度開いてください。"
-        progress = 0.5
-        selfReinstallConfirmationRequested = true
-        return await withCheckedContinuation { continuation in
-            selfReinstallContinuation = continuation
-        }
-    }
-
-    func resolveSelfReinstallConfirmation(_ approved: Bool) {
-        guard let continuation = selfReinstallContinuation else { return }
-        selfReinstallContinuation = nil
-        selfReinstallConfirmationRequested = false
-        continuation.resume(returning: approved)
-    }
-
-    /// Package + install with the self-reinstall
-    /// confirmation wired to this coordinator's prompt.
+    /// Package + install. A self-reinstall's final
+    /// install starts automatically after the transfer
+    /// (9.6.4); this wrapper only forwards progress.
     private func packageAndInstall(prepared: PreparedApp) async throws {
         try await pipeline.packageAndInstall(
             prepared: prepared,
@@ -83,10 +60,6 @@ final class InstallCoordinator: ObservableObject {
                     self?.statusText = text
                     self?.progress = fraction
                 }
-            },
-            confirmSelfReinstall: { [weak self] in
-                guard let self else { return false }
-                return await self.confirmSelfReinstall()
             }
         )
         if SigningPipeline.isSelfReinstall(bundleID: prepared.bundleID) {
@@ -105,7 +78,7 @@ final class InstallCoordinator: ObservableObject {
     /// operation did not already reinstall the host, the
     /// host is reinstalled now (newest source IPA, signed
     /// with the store's own certificate, with the usual
-    /// transfer-then-confirm self-reinstall flow) before
+    /// transfer-then-auto-install self-reinstall flow) before
     /// the operation is allowed to finish. Throws with
     /// recovery guidance when the reinstall cannot run, so
     /// the user is never silently left with a stranded
@@ -597,8 +570,8 @@ final class InstallCoordinator: ObservableObject {
         // StickContainer itself goes last (9.5.7): its
         // reinstall terminates this process, so anything
         // queued after it would never run. The final
-        // self-install also asks for confirmation after
-        // the transfer (see confirmSelfReinstall).
+        // self-install runs last and closes the app
+        // automatically once its transfer completes.
         let records = RefreshRegistry.records().sorted { lhs, rhs in
             let lhsIsSelf = SigningPipeline.isSelfReinstall(bundleID: lhs.bundleID)
             let rhsIsSelf = SigningPipeline.isSelfReinstall(bundleID: rhs.bundleID)

@@ -673,15 +673,16 @@ final class SigningPipeline {
     /// reported it as a crash in 「インストール実行
     /// （FFI）」. The transfer and the install are now
     /// separate steps: after the transfer completes,
-    /// `confirmSelfReinstall` asks the user to approve
-    /// the final install (which closes the app), and the
-    /// expected termination is recorded before the
+    /// the expected termination is recorded before the
     /// install FFI runs so the next launch treats it as
-    /// the normal ending it is.
+    /// the normal ending it is. Since 9.6.4 the final
+    /// install no longer waits for a user confirmation
+    /// (the 9.5.7 prompt): like AltStore / SideStore,
+    /// it starts automatically and the app closes as
+    /// iOS replaces its bundle.
     func packageAndInstall(
         prepared: PreparedApp,
-        progress: @escaping (String, Double) -> Void,
-        confirmSelfReinstall: (() async -> Bool)? = nil
+        progress: @escaping (String, Double) -> Void
     ) async throws {
         progress("パッケージを作成しています…", 0)
         let fm = FileManager.default
@@ -698,19 +699,25 @@ final class SigningPipeline {
         }.value
 
         if Self.isSelfReinstall(bundleID: prepared.bundleID) {
-            progress("転送が完了しました。インストールを開始すると、このアプリは自動的に終了します。", 0.5)
-            RefreshDiagnostics.step("自己再インストール確認待ち")
-            let approved: Bool
-            if let confirmSelfReinstall {
-                approved = await confirmSelfReinstall()
-            } else {
-                approved = true
-            }
-            guard approved else {
-                throw NSError(domain: "StickContainer", code: -60, userInfo: [NSLocalizedDescriptionKey: "転送は完了しましたが、インストールを開始せずにキャンセルしました。もう一度リフレッシュ／復旧を実行してください。"])
-            }
+            // AltStore / SideStore style (9.6.4, user
+            // request): no confirmation stop after the
+            // transfer. The final install starts right
+            // away and the app closes automatically while
+            // iOS replaces its bundle. The expected
+            // termination is recorded first, and the
+            // diagnostics bundle is written out BEFORE
+            // the install FFI runs — after this process
+            // dies, that file (in the app folder, latest
+            // one only) is the guaranteed record of the
+            // signing state that produced the new install,
+            // whether or not the new copy ever launches.
             RefreshDiagnostics.markExpectedSelfTermination(bundleID: prepared.bundleID)
-            RefreshDiagnostics.step("自己再インストール開始（正常終了予定）")
+            RefreshDiagnostics.step("自己再インストール開始（自動終了）")
+            CrashRecorder.writeDiagnosticsBundle(reason: "自己再インストール直前")
+            progress("転送が完了しました。インストールを開始します。このアプリは自動的に終了します。終了後、もう一度開いてください。", 0.5)
+            // A short beat so the message above is
+            // readable before the app closes.
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
 
         RefreshDiagnostics.step("デバイスへインストール")

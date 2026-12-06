@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
 
 env:
-  ACP_VERSION: "9.6.3"
+  ACP_VERSION: "9.6.4"
 
 jobs:
   build:
-    name: Build StickContainer 9.6.3 (rebuild)
+    name: Build StickContainer 9.6.4 (rebuild)
     runs-on: xcode-27
     env:
       scheme: LiveContainer
@@ -232,7 +232,7 @@ jobs:
           path: out/StickContainer-Lite.ipa
 
   release:
-    name: Release rebuild-9.6.3
+    name: Release rebuild-9.6.4
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -253,14 +253,14 @@ jobs:
         continue-on-error: true
         with:
           name: StickContainer-Refresh.shortcut
-      - name: Publish release rebuild-9.6.3
+      - name: Publish release rebuild-9.6.4
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: rebuild-9.6.3
-          name: StickContainer 9.6.3
+          tag_name: rebuild-9.6.4
+          name: StickContainer 9.6.4
           prerelease: false
           make_latest: true
-          body_path: release_notes/9.6.3.txt
+          body_path: release_notes/9.6.4.txt
           files: |
             StickContainer.ipa
             StickContainer-Lite.ipa
