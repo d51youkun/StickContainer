@@ -52,17 +52,25 @@
       "bundleIdentifier": "com.kdt.livecontainer",
       "category": "utilities",
       "developerName": "StickContainerチーム",
-      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.9/StickContainer.ipa",
+      "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.6.0/StickContainer.ipa",
       "iconURL": "https://github.com/d51youkun/StickContainer/releases/download/nightly/AppIcon1024.png",
       "localizedDescription": "iOSアプリを実際にインストールせずに実行できます！\n\niPad最適化UI・完全日本語・高速起動対応。署名・インストール・リフレッシュとJIT有効化を1つに統合した内蔵アプリ「StickContainer」を同梱しています。",
       "name": "StickContainer",
-      "size": 28179152,
+      "size": 28192585,
       "subtitle": "iOSアプリを実際にインストールせずに実行できます！",
       "tintColor": "#0D61D9",
-      "version": "9.5.9",
-      "versionDate": "2026-12-06T00:17:22Z",
-      "versionDescription": "- クラッシュログ全件（9.5.3〜9.5.7）を確認したところ、落ちる場所は2か所に集約されていました。StickStoreのマイアプリ読み込み時の「インストール済みアプリ一覧の取得」と、署名処理中の「UDID取得」です。どちらもデバイスから返ったデータ（plist）の読み取り処理でした。\n- さらに突き止めると、アプリの中に性質の違う2つのplist処理ライブラリが同居していて、関数名が衝突していたことが分かりました。デバイス接続用ライブラリ（Rust製）が作ったデータを、署名用ライブラリ（C言語製）の関数が別物として読みに行くため、存在しないメモリを読んで落ちていました。参考にしたStikDebugは片方しか使っていないため、この問題が起きていませんでした。\n- 署名用ライブラリ側の関数名をすべて専用の名前に付け替え、衝突しないようにしました。デバイスから返ったデータは、対応する正しいライブラリでだけ処理されます。\n- アプリ一覧・UDIDの読み取りを、データを丸ごと変換する方式から、必要な項目だけを1つずつ確認しながら読む方式に変えました。空データや想定外のデータが返っても、落ちずにエラーとして表示されます。\n- アプリ一覧の解放処理も、ライブラリ指定の正しい方法に合わせました。\n- 9.5.8の署名後検証（エンタイトルメントの一致確認）はそのまま維持しています。",
+      "version": "9.6.0",
+      "versionDate": "2026-12-06T01:02:49Z",
+      "versionDescription": "- AltStore方式：リフレッシュのたびに、同一Wi-Fi上のPCで動いているAltServerへ接続し、インストールをAltServer側に任せます。PCが起動していない・ネットワークが違う・接続が切れる、といった外部要因でリフレッシュ全体が失敗します。StickContainerにはAltServer経路自体がなく、この方式を採るには新しい仕組みを丸ごと追加する必要がありました。\n- SideStore方式：端末内のVPNトンネルとペアリングで端末自身のインストールサービスへ接続し、署名からインストールまで端末の中で完結します。外部要因はトンネルとペアリングだけに限られます。StickContainerの接続経路はもともとこの方式（端末内接続）なので、リフレッシュの進め方をSideStoreに合わせるのが最も無理がなく、安定すると判断しました。\n- 証明書の用意を、リフレッシュを止める事前条件ではなく、リフレッシュ処理の中の一ステップにしました。外部インストーラ（iloader等）で本体を入れ直した直後のように、登録済み証明書がインストーラのものだけ（秘密鍵が端末にない）という状態でも、リフレッシュの中で証明書を作り直してそのまま続行します。これまではこの状態で「秘密鍵はこの端末にありません」と表示して止まっていました。\n- 証明書を作り直した場合は、同じリフレッシュの中で本体も新しい証明書で入れ直してから完了します（SideStoreが自分自身もリフレッシュ対象に含めるのと同じ考え方）。対象が他のアプリだけのリフレッシュでも、最後に本体の入れ直しを自動で追加します。本体の入れ直しは、これまでどおり転送完了後に確認が表示されます。\n- 全アプリリフレッシュでは、証明書の準備は最初の1回だけ行い、残りのアプリでは使い回すようにしました。アプリごとに証明書一覧を取り直す従来の方式は、その都度ネットワーク通信が発生し、失敗ポイントがアプリの数だけ増えていました。\n- 本体設定の「復旧」も同じ進め方に統一しました。「現在の証明書で本体を入れ直す」でも、証明書しか残っていない状態なら作り直しから入れ直しまで一括で行います。",
       "versions": [
+        {
+          "buildVersion": "9.6.0",
+          "date": "2026-12-06T01:02:49Z",
+          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.6.0/StickContainer.ipa",
+          "localizedDescription": "StickContainer 9.6.0\n- AltStore方式：リフレッシュのたびに、同一Wi-Fi上のPCで動いているAltServerへ接続し、インストールをAltServer側に任せます。PCが起動していない・ネットワークが違う・接続が切れる、といった外部要因でリフレッシュ全体が失敗します。StickContainerにはAltServer経路自体がなく、この方式を採るには新しい仕組みを丸ごと追加する必要がありました。\n- SideStore方式：端末内のVPNトンネルとペアリングで端末自身のインストールサービスへ接続し、署名からインストールまで端末の中で完結します。外部要因はトンネルとペアリングだけに限られます。StickContainerの接続経路はもともとこの方式（端末内接続）なので、リフレッシュの進め方をSideStoreに合わせるのが最も無理がなく、安定すると判断しました。\n- 証明書の用意を、リフレッシュを止める事前条件ではなく、リフレッシュ処理の中の一ステップにしました。外部インストーラ（iloader等）で本体を入れ直した直後のように、登録済み証明書がインストーラのものだけ（秘密鍵が端末にない）という状態でも、リフレッシュの中で証明書を作り直してそのまま続行します。これまではこの状態で「秘密鍵はこの端末にありません」と表示して止まっていました。\n- 証明書を作り直した場合は、同じリフレッシュの中で本体も新しい証明書で入れ直してから完了します（SideStoreが自分自身もリフレッシュ対象に含めるのと同じ考え方）。対象が他のアプリだけのリフレッシュでも、最後に本体の入れ直しを自動で追加します。本体の入れ直しは、これまでどおり転送完了後に確認が表示されます。\n- 全アプリリフレッシュでは、証明書の準備は最初の1回だけ行い、残りのアプリでは使い回すようにしました。アプリごとに証明書一覧を取り直す従来の方式は、その都度ネットワーク通信が発生し、失敗ポイントがアプリの数だけ増えていました。\n- 本体設定の「復旧」も同じ進め方に統一しました。「現在の証明書で本体を入れ直す」でも、証明書しか残っていない状態なら作り直しから入れ直しまで一括で行います。\n- 起動時や設定画面での確認では、これまでどおり証明書を勝手に失効させることはしません。作り直しが起きるのは、実際に署名・インストールを行う操作の中だけです。",
+          "size": 28192585,
+          "version": "9.6.0"
+        },
         {
           "buildVersion": "9.5.9",
           "date": "2026-12-06T00:17:22Z",
@@ -134,14 +142,6 @@
           "localizedDescription": "StickContainer 9.5.1\n- 通常の「既存を失効して新しい証明書を作成」では、\n- インストール証明書を入れ替える場合は、StickStore設定の\n- 本体プロファイル証明書とJITなし／StickStore証明書が",
           "size": 27707676,
           "version": "9.5.1"
-        },
-        {
-          "buildVersion": "9.5.0",
-          "date": "2026-12-05T11:48:49Z",
-          "downloadURL": "https://github.com/d51youkun/StickContainer/releases/download/rebuild-9.5.0/StickContainer.ipa",
-          "localizedDescription": "StickContainer 9.5.0\n- デバイス接続（idevice FFI）の操作を直列化し、同時使用と\n- 起動時の受信トレイ処理・ソース更新・証明書ensureの\n- アプリ一覧・リフレッシュ記録・保存アカウント・ソースの\n- 起動ステップの診断ログをアカウント読み込み開始時点から\n- 署名時のエンタイトルメント挿入に範囲チェックを追加",
-          "size": 27691898,
-          "version": "9.5.0"
         }
       ]
     }
@@ -151,6 +151,15 @@
   "identifier": "com.altcontainerplus.source",
   "name": "StickContainer",
   "news": [
+    {
+      "appID": "com.kdt.livecontainer",
+      "caption": "AltStore方式：リフレッシュのたびに、同一Wi-Fi上のPCで動いているAltServerへ接続し、インストールをAltServer側に任せます。PCが起動していない・ネットワークが違う・接続が切れる、といった外部要因でリフレッシュ全体が失敗します。StickContainerにはAltServer経路自体がなく、この方式を採るには新しい仕組みを丸ごと追加する必要がありました。",
+      "date": "2026-12-06T01:02:49Z",
+      "identifier": "stickcontainer-9.6.0",
+      "notify": true,
+      "tintColor": "#0D61D9",
+      "title": "StickContainer 9.6.0"
+    },
     {
       "appID": "com.kdt.livecontainer",
       "caption": "クラッシュログ全件（9.5.3〜9.5.7）を確認したところ、落ちる場所は2か所に集約されていました。StickStoreのマイアプリ読み込み時の「インストール済みアプリ一覧の取得」と、署名処理中の「UDID取得」です。どちらもデバイスから返ったデータ（plist）の読み取り処理でした。",
@@ -231,15 +240,6 @@
       "notify": true,
       "tintColor": "#0D61D9",
       "title": "StickContainer 9.5.1"
-    },
-    {
-      "appID": "com.kdt.livecontainer",
-      "caption": "デバイス接続（idevice FFI）の操作を直列化し、同時使用と",
-      "date": "2026-12-05T11:48:49Z",
-      "identifier": "stickcontainer-9.5.0",
-      "notify": true,
-      "tintColor": "#0D61D9",
-      "title": "StickContainer 9.5.0"
     }
   ],
   "subtitle": "AltContainerPlus公式AltStoreソース",
