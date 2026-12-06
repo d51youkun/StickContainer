@@ -11,7 +11,7 @@ LocalDevVPN に接続してから、a-Shell で次のコマンドを実行して
 curl -fsSL https://github.com/d51youkun/StickContainer/releases/download/nightly/install.sh | sh
 
 セットアップ画面（ウィザード）：
-https://d51youkun.github.io/StickContainer/setup/
+https://stickcontainer-setup.by-youhei.workers.dev/setup/
 
 手順：
 1. 準備：Wi-Fi オン、LocalDevVPN 接続、設定 → プライバシーとセキュリティ → デベロッパモードをオン。上のコマンドを a-Shell で実行します。

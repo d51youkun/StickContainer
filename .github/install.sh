@@ -14,7 +14,7 @@
 set -u
 
 REPO="d51youkun/StickContainer"
-WIZARD_URL="https://d51youkun.github.io/StickContainer/setup/"
+WIZARD_URL="https://stickcontainer-setup.by-youhei.workers.dev/setup/"
 IPA_NAME="StickContainer.ipa"
 
 echo "=== StickContainer セットアップ ==="

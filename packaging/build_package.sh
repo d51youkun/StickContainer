@@ -41,9 +41,10 @@ $PLISTBUDDY -c "Set :CFBundleVersion 9.9.0" "$INFO_PLIST"
 
 # 9.9.0: register the stickcontainer URL scheme on the host, in
 # addition to upstream's livecontainer scheme, so the setup wizard
-# (https://d51youkun.github.io/StickContainer/setup/) and shortcuts
-# can open the app with stickcontainer:// links. plistlib keeps
-# this idempotent and independent of the upstream plist layout.
+# (https://stickcontainer-setup.by-youhei.workers.dev/setup/) and
+# shortcuts can open the app with stickcontainer:// links.
+# plistlib keeps this idempotent and independent of the upstream
+# plist layout.
 python3 - "$INFO_PLIST" <<'PYEOF'
 import plistlib, sys
 path = sys.argv[1]
