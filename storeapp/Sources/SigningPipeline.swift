@@ -512,7 +512,7 @@ final class SigningPipeline {
         expiryFormatter.locale = Locale(identifier: "en_US_POSIX")
         expiryFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         for profile in profiles {
-            let expiry = profile.expirationDate.map { expiryFormatter.string(from: $0) } ?? "不明"
+            let expiry = expiryFormatter.string(from: profile.expirationDate)
             lines.append("プロファイル: application-identifier=\(profile.bundleIdentifier) / チーム=\(profile.teamIdentifier) / 有効期限=\(expiry)")
         }
         lines.append("署名済みエンタイトルメント:")
